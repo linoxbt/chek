@@ -478,3 +478,4 @@ select:focus { outline: none; border-color: var(--coral); }
   .etable .gt-head > span { font-size: 0.66rem !important; }
 }
 .pager { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 14px; font-size: 0.78rem; }
+.mode-switch { margin-top: 8px; align-self: flex-start; }

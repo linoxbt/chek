@@ -2,7 +2,8 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Status, type RulesV1 } from "@chek/core";
-import { reader } from "../lib/app.ts";
+import { demoReader, reader } from "../lib/app.ts";
+import { config } from "../lib/config.ts";
 import { verifyCampaign, type VerifyReport } from "../lib/verify-page.ts";
 import { ErrorBox, Loading, modeName, prizeText, StatusBadge, when } from "../components/bits.tsx";
 import { Console, traceRows } from "../components/Console.tsx";
@@ -59,7 +60,7 @@ function highlight(line: string): ReactNode[] {
   return out;
 }
 
-function Bento({ r }: { r: VerifyReport }) {
+function Bento({ r, verifyHref }: { r: VerifyReport; verifyHref: string }) {
   const doc = r.doc;
   const winners = new Set(r.campaign.winners);
   return (
@@ -81,7 +82,7 @@ function Bento({ r }: { r: VerifyReport }) {
             </li>
           ))}
         </ul>
-        <Link className="coral-link" to={`/g/${r.campaign.id}`}>{r.checks.length} checks · see all →</Link>
+        <a className="coral-link" href={verifyHref}>{r.checks.length} checks · see all →</a>
       </article>
       <article className="card">
         <header className="card-head"><span className="mono-label"><em>02</em> Seal</span><span className="mono-label">Nautilus enclave</span></header>
@@ -128,7 +129,12 @@ function Bento({ r }: { r: VerifyReport }) {
 export function Home() {
   const list = useQuery({ queryKey: ["campaigns"], queryFn: () => reader.campaigns() });
   const featured = list.data?.find((c) => c.status === Status.SETTLED);
-  const proof = useQuery({ queryKey: ["verify", featured?.id], enabled: !!featured, queryFn: () => verifyCampaign(reader, featured!.id) });
+  // Until the live chain has a settled draw to show, the showcase uses the sample one, labelled as such.
+  const sample = useQuery({ queryKey: ["sample-settled"], enabled: list.isSuccess && !featured, queryFn: async () => (await demoReader.campaigns()).find((c) => c.status === Status.SETTLED)! });
+  const showcaseId = featured?.id ?? sample.data?.id;
+  const showcaseReader = featured ? reader : demoReader;
+  const proof = useQuery({ queryKey: ["verify", featured ? "live" : "sample", showcaseId], enabled: !!showcaseId, queryFn: () => verifyCampaign(showcaseReader, showcaseId!) });
+  const isSample = !featured && !config.demo;
   const live = list.data?.filter((c) => c.status === Status.OPEN).length ?? 0;
   const [open, setOpen] = useState(0);
 
@@ -147,7 +153,7 @@ export function Home() {
           </p>
           <div className="actions">
             <Link className="btn coral" to="/app">Launch app <span aria-hidden>→</span></Link>
-            {featured && <Link className="btn dark" to={`/g/${featured.id}`}>Verify a draw</Link>}
+            {featured ? <Link className="btn dark" to={`/g/${featured.id}`}>Verify a draw</Link> : sample.data && <a className="btn dark" href={`/g/${sample.data.id}?demo=1`}>Verify a sample draw</a>}
           </div>
         </div>
       </section>
@@ -167,7 +173,8 @@ export function Home() {
         <Tag>The protocol</Tag>
         <h2>Four guarantees behind every draw.</h2>
         <p className="lede">The prize, the rules, the entrant list and the draw are each locked somewhere you can check, so you don't have to trust the organizer or Chek.</p>
-        {proof.data ? <Bento r={proof.data} /> : <p className="dim">Loading the latest verified draw…</p>}
+        {isSample && proof.data && <p className="mono small dim">Shown on a sample draw until the first live giveaway settles.</p>}
+        {proof.data ? <Bento r={proof.data} verifyHref={`/g/${proof.data.campaign.id}${isSample ? "?demo=1" : ""}`} /> : <p className="dim">Loading the latest verified draw…</p>}
       </section>
 
       <section className="wrap section" id="how">
@@ -193,7 +200,7 @@ export function Home() {
             <h2>One page that proves the whole draw.</h2>
             <p className="lede">Every giveaway gets one. It reads only Sui and Walrus, and your browser reruns every check.</p>
           </div>
-          <Console report={proof.data} url={`chek-giveaways.netlify.app/g/${short(proof.data.campaign.id)}`} />
+          <Console report={proof.data} url={`chek-giveaways.netlify.app/g/${short(proof.data.campaign.id)}`} verifyHref={`/g/${proof.data.campaign.id}${isSample ? "?demo=1" : ""}`} />
         </section>
       )}
 

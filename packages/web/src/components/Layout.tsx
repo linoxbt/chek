@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Status } from "@chek/core";
 import { reader } from "../lib/app.ts";
 import { ConnectButton } from "@mysten/dapp-kit-react/ui";
-import { config } from "../lib/config.ts";
+import { config, setDemo } from "../lib/config.ts";
 import { Dot, Logo } from "./ui.tsx";
 import { BookIcon, CodeIcon, GridIcon, ListIcon, PlusIcon, UserIcon } from "./nav-icons.tsx";
 
@@ -101,8 +101,13 @@ export function AppLayout() {
           <a href="https://github.com/linoxbt/chek"><CodeIcon />Source</a>
         </nav>
         <div className="side-status">
-          <span className="mono-label ok-label"><Dot tone={config.demo ? "warn" : "ok"} /> {config.demo ? "Demo data" : `Sui ${config.network}`}</span>
+          <span className="mono-label ok-label"><Dot tone={config.demo ? "warn" : "ok"} /> {config.demo ? "Demo data" : `Sui ${config.network} · live`}</span>
           <span className="dim small">{config.demo ? "Checks run for real on sample data." : "Reading the chain and Walrus directly."}</span>
+          {config.canGoLive && (
+            <button type="button" className="btn dark small mode-switch" onClick={() => setDemo(!config.demo, pathname.startsWith("/g/") ? "/app" : pathname)}>
+              {config.demo ? `Switch to live ${config.network}` : "Explore the demo"}
+            </button>
+          )}
         </div>
       </aside>
       <button type="button" className="scrim" aria-label="Close menu" onClick={() => setOpen(false)} />

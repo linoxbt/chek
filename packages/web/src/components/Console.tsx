@@ -64,7 +64,7 @@ function Funnel({ points }: { points: { label: string; value: number }[] }) {
 }
 
 /** Console-style overview of one giveaway, framed like an app window. */
-export function Console({ report, chrome = true, url }: { report: VerifyReport; chrome?: boolean; url?: string }) {
+export function Console({ report, chrome = true, url, verifyHref }: { report: VerifyReport; chrome?: boolean; url?: string; verifyHref?: string }) {
   const c = report.campaign;
   const s = c.snapshot;
   const passed = report.checks.filter((k) => k.state === "pass").length;
@@ -128,7 +128,7 @@ export function Console({ report, chrome = true, url }: { report: VerifyReport; 
           </ul>
         </div>
         {chrome && (
-          <Link className="console-link mono" to={`/g/${c.id}`}>Open the full verification →</Link>
+          verifyHref ? <a className="console-link mono" href={verifyHref}>Open the full verification →</a> : <Link className="console-link mono" to={`/g/${c.id}`}>Open the full verification →</Link>
         )}
       </div>
     </div>

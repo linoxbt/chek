@@ -9,12 +9,41 @@ export interface WebConfig {
   walrusPublisher: string;
   walrusAggregator: string;
   walrusEpochs: number;
+  /** Showing built-in sample data instead of the chain. */
   demo: boolean;
+  /** The build knows a deployed package, so live mode is available. */
+  canGoLive: boolean;
   /** Origin of giveaway links in posts (MD9). */
   linkOrigin: string;
 }
 
 const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env ?? {};
+
+const DEMO_KEY = "chek-demo";
+
+/** ?demo=1 / ?demo=0 in the URL, remembered in this browser. */
+function demoChosen(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const q = new URLSearchParams(window.location.search).get("demo");
+    if (q === "1" || q === "0") window.localStorage.setItem(DEMO_KEY, q);
+    return window.localStorage.getItem(DEMO_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Switch between sample data and the live chain. The data source is fixed at load, so this reloads. */
+export function setDemo(on: boolean, to?: string) {
+  try {
+    window.localStorage.setItem(DEMO_KEY, on ? "1" : "0");
+  } catch {
+    // private mode: the URL parameter below still works for this page load
+  }
+  const url = new URL(to ?? window.location.pathname, window.location.origin);
+  url.searchParams.set("demo", on ? "1" : "0");
+  window.location.assign(url.toString());
+}
 
 export const config: WebConfig = {
   network: env.VITE_NETWORK === "mainnet" ? "mainnet" : "testnet",
@@ -26,6 +55,7 @@ export const config: WebConfig = {
   walrusPublisher: env.VITE_WALRUS_PUBLISHER ?? "https://publisher.walrus-testnet.walrus.space",
   walrusAggregator: env.VITE_WALRUS_AGGREGATOR ?? "https://aggregator.walrus-testnet.walrus.space",
   walrusEpochs: Number(env.VITE_WALRUS_EPOCHS ?? 53),
-  demo: env.VITE_DEMO === "1" || !env.VITE_PACKAGE_ID,
+  canGoLive: !!env.VITE_PACKAGE_ID,
+  demo: env.VITE_DEMO === "1" || !env.VITE_PACKAGE_ID || demoChosen(),
   linkOrigin: env.VITE_LINK_ORIGIN ?? "https://chek.app",
 };

@@ -20,7 +20,8 @@ declare module "@mysten/dapp-kit-react" {
   }
 }
 
-export const reader: Reader = config.demo ? new DemoReader() : new ChainReader();
+export const demoReader: Reader = new DemoReader();
+export const reader: Reader = config.demo ? demoReader : new ChainReader();
 
 export const chainIds = { packageId: config.packageId, configId: config.configId, enclaveConfigId: config.enclaveConfigId };
 
