@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@mysten/bcs": "^2.1.4",
+    "@mysten/sui": "^3.1.1",
     "@noble/curves": "^2.4.0",
     "@noble/hashes": "^2.4.0"
   },

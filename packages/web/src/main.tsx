@@ -1,37 +1,42 @@
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DAppKitProvider } from "@mysten/dapp-kit-react";
 import { dAppKit } from "./lib/app.ts";
 import { AppLayout, LandingLayout } from "./components/Layout.tsx";
-import { Dashboard } from "./pages/Dashboard.tsx";
-import { Giveaways } from "./pages/Giveaways.tsx";
-import { Home } from "./pages/Home.tsx";
-import { Create } from "./pages/Create.tsx";
-import { Post } from "./pages/Post.tsx";
-import { Verify } from "./pages/Verify.tsx";
-import { Mine } from "./pages/Mine.tsx";
+import { SkeletonPage } from "./components/states.tsx";
+const Dashboard = lazy(() => import("./pages/Dashboard.tsx").then((m) => ({ default: m.Dashboard })));
+const Giveaways = lazy(() => import("./pages/Giveaways.tsx").then((m) => ({ default: m.Giveaways })));
+const Home = lazy(() => import("./pages/Home.tsx").then((m) => ({ default: m.Home })));
+const Create = lazy(() => import("./pages/Create.tsx").then((m) => ({ default: m.Create })));
+const Post = lazy(() => import("./pages/Post.tsx").then((m) => ({ default: m.Post })));
+const Verify = lazy(() => import("./pages/Verify.tsx").then((m) => ({ default: m.Verify })));
+const Mine = lazy(() => import("./pages/Mine.tsx").then((m) => ({ default: m.Mine })));
 import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles.css";
 
 const router = createBrowserRouter([
-  { element: <LandingLayout />, children: [{ path: "/", element: <Home /> }] },
+  { element: <LandingLayout />, children: [{ path: "/", element: <Page><Home /></Page> }] },
   {
     element: <AppLayout />,
     children: [
-      { path: "/app", element: <Dashboard /> },
-      { path: "/giveaways", element: <Giveaways /> },
-      { path: "/create", element: <Create /> },
-      { path: "/mine", element: <Mine /> },
+      { path: "/app", element: <Page><Dashboard /></Page> },
+      { path: "/giveaways", element: <Page><Giveaways /></Page> },
+      { path: "/create", element: <Page><Create /></Page> },
+      { path: "/mine", element: <Page><Mine /></Page> },
       // Public giveaway links (/g/<id>) are what organizers post and the enclave checks for: keep this path.
-      { path: "/g/:id", element: <Verify /> },
-      { path: "/g/:id/post", element: <Post /> },
+      { path: "/g/:id", element: <Page><Verify /></Page> },
+      { path: "/g/:id/post", element: <Page><Post /></Page> },
       { path: "*", element: <p className="dim">Page not found.</p> },
     ],
   },
 ]);
+
+function Page({ children }: { children: React.ReactNode }) {
+  return <Suspense fallback={<SkeletonPage />}>{children}</Suspense>;
+}
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, retry: 1 } } });
 

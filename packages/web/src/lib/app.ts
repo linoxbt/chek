@@ -11,6 +11,21 @@ export const dAppKit = createDAppKit({
   defaultNetwork: config.network,
   // Demo mode makes no outside calls (the Slush web wallet fetches its metadata on load).
   ...(config.demo ? { slushWalletConfig: null } : {}),
+  // "Sign in with Google" (zkLogin through Enoki) joins the wallet list when both public values are set.
+  ...(!config.demo && config.enokiApiKey && config.googleClientId
+    ? {
+        walletInitializers: [
+          {
+            id: "enoki-google",
+            // Loaded only when Google sign-in is configured, so other builds don't carry Enoki.
+            async initialize(args: Parameters<ReturnType<typeof import("@mysten/enoki").enokiWalletsInitializer>["initialize"]>[0]) {
+              const { enokiWalletsInitializer } = await import("@mysten/enoki");
+              return enokiWalletsInitializer({ apiKey: config.enokiApiKey, providers: { google: { clientId: config.googleClientId } } }).initialize(args);
+            },
+          },
+        ],
+      }
+    : {}),
   createClient: (network) => new SuiGrpcClient({ network, baseUrl: network === config.network ? config.grpcUrl : URLS[network] }),
 });
 

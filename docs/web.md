@@ -47,7 +47,19 @@ snapshot (privacy and size), so they are found by reply link only. The page show
 
 Build-time `VITE_*` variables (`src/lib/config.ts`): `VITE_NETWORK`, `VITE_SUI_GRPC_URL`, `VITE_PACKAGE_ID`,
 `VITE_CONFIG_ID`, `VITE_ENCLAVE_CONFIG_ID`, `VITE_WALRUS_PUBLISHER`, `VITE_WALRUS_AGGREGATOR`,
-`VITE_WALRUS_EPOCHS`, `VITE_LINK_ORIGIN`.
+`VITE_WALRUS_EPOCHS`, `VITE_LINK_ORIGIN`, and for Google sign-in `VITE_ENOKI_API_KEY` (an Enoki *public* key) and
+`VITE_GOOGLE_CLIENT_ID`.
+
+With a package ID the app reads the chain; `?demo=1` / `?demo=0` (or the sidebar switch, remembered per browser)
+flips between the chain and the sample data. Until the chain has a settled giveaway, the landing page's
+showcase uses the sample draw and says so.
+
+## Google sign-in (FR19)
+
+When both `VITE_ENOKI_API_KEY` and `VITE_GOOGLE_CLIENT_ID` are set, "Sign in with Google" (zkLogin through
+Enoki) appears in the wallet dialog next to browser wallets; otherwise it's off. Enoki's code is a separate
+chunk loaded only in that case. In the Enoki portal, enable Google for the network and add the site's origin;
+in Google Cloud, add the same origin to the OAuth client's authorised JavaScript origins.
 
 With no `VITE_PACKAGE_ID`, or with `VITE_DEMO=1`, the app runs on **demo data**: a settled Judged Draw built from
 `fixtures/snapshot-e2e.json`, which the Rust enclave pipeline produced in its tests, plus an open giveaway and a draft.
@@ -56,5 +68,12 @@ The checks run for real on that data. Demo mode makes no network calls and turns
 ## Known limits
 
 - Rules are uploaded through the public Walrus Testnet publisher. Mainnet needs our own publisher or an upload relay (Phase 7).
-- The bundle is about 920 kB (280 kB gzipped), mostly the wallet kit. Code-splitting can wait.
-- Google/Enoki login (FR19) is not built; wallets connect through the wallet standard.
+- Bundle: each page is its own chunk; React (108 kB gzipped) and the Sui SDK and wallet kit (167 kB gzipped) are
+  long-lived vendor chunks; the app itself is about 13 kB gzipped plus the page you open.
+
+## Tests
+
+`pnpm --filter @chek/web test` runs the unit tests (Vitest, `test/`). `pnpm --filter @chek/web e2e` builds the app
+in demo mode and runs the Playwright suite in `e2e/` on desktop and phone viewports: landing and app layouts,
+footer only on the landing page, all 12 checks on the sample draw, the entrants tab, "Was I counted?", filters,
+the go-to box, the phone menu, the create form and the brand assets. CI runs both.

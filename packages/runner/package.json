@@ -12,7 +12,7 @@
   "dependencies": {
     "@chek/core": "workspace:*",
     "@mysten/bcs": "^2.1.4",
-    "@mysten/sui": "^3.0.1"
+    "@mysten/sui": "^3.1.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
