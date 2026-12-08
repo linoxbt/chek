@@ -1,0 +1,45 @@
+name: bytecode
+# Compiles move/chek (with the vendored enclave package bundled in) to publishable bytecode and uploads it as an
+# artifact. A machine without the Sui CLI publishes it with the TypeScript SDK (deploy/publish-ts.mjs).
+on:
+  workflow_dispatch:
+  push:
+    paths: ["move/**", ".github/workflows/bytecode.yml"]
+
+jobs:
+  bytecode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Sui CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUI_TAG: testnet-v1.85.1
+        run: |
+          tag="$SUI_TAG"
+          mkdir -p /tmp/sui
+          gh release download "$tag" -R MystenLabs/sui --pattern "sui-$tag-ubuntu-x86_64.tgz" --dir /tmp/sui
+          tar -xzf /tmp/sui/*.tgz -C /tmp/sui
+          sudo install "$(find /tmp/sui -type f -name sui | head -1)" /usr/local/bin/sui
+          sui --version
+      - name: Dump bytecode
+        working-directory: move/chek
+        run: |
+          set +e
+          out=/tmp/bytecode.json
+          for args in "--build-env testnet" "" ; do
+            echo "::group::sui move build --dump-bytecode-as-base64 --with-unpublished-dependencies $args"
+            sui move build --dump-bytecode-as-base64 --with-unpublished-dependencies $args > "$out" 2> /tmp/err.txt
+            code=$?
+            cat /tmp/err.txt
+            echo "::endgroup::"
+            if [ $code -eq 0 ] && jq -e '.modules | length > 0' "$out" > /dev/null 2>&1; then break; fi
+          done
+          set -e
+          jq -e '.modules | length > 0' "$out"
+          jq '{modules: (.modules | length), dependencies, digest}' "$out"
+          cp "$out" "$GITHUB_WORKSPACE/bytecode.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chek-bytecode
+          path: bytecode.json
