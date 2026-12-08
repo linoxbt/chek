@@ -1194,3 +1194,128 @@ fun config_changes_do_not_touch_existing_campaigns() {
     ts::return_shared(c);
     finish(sc, clock);
 }
+
+// === Randomized prize accounting ===
+// Each case draws k, the per-winner amount, the entrant count and the ending from a seed, runs the
+// whole lifecycle and checks that every MIST of the pool reaches exactly the winners and the
+// organizer: nothing is created, lost or left behind. One case per test, because the test clock
+// only moves forward and each lifecycle needs its own timeline.
+
+fun lcg(s: &mut u64): u64 {
+    // Knuth MMIX constants, wrapping mod 2^64 by hand (Move aborts on u64 overflow); the high bits are well mixed.
+    let next = ((*s as u128) * 6364136223846793005 + 1442695040888963407) % 18446744073709551616;
+    *s = next as u64;
+    *s >> 33
+}
+
+fun sui_owned(sc: &mut Scenario, who: address): u64 {
+    sc.next_tx(who);
+    let ids = ts::ids_for_address<Coin<SUI>>(who);
+    let mut total = 0;
+    let mut i = 0;
+    while (i < ids.length()) {
+        let coin = sc.take_from_address_by_id<Coin<SUI>>(who, ids[i]);
+        total = total + coin.value();
+        ts::return_to_address(who, coin);
+        i = i + 1;
+    };
+    total
+}
+
+fun run_case(seed: u64) {
+    let mut s = seed;
+    let k = ((lcg(&mut s) % 20) + 1) as u16;
+    let per = (lcg(&mut s) % 1_000_000_000_000) + 1;
+    let pool = per * (k as u64);
+    let ns = vector[0u32, 1, 2, 3, 5, 13];
+    let n = ns[lcg(&mut s) % ns.length()];
+    let expire_instead = lcg(&mut s) % 6 == 0;
+
+    let (mut sc, mut clock) = begin();
+    let id = coin_campaign(&mut sc, &clock, DRAW, k, pool);
+    open(&mut sc, &mut clock, id);
+    let org_before = sui_owned(&mut sc, ORG);
+
+    if (expire_instead) {
+        sc.next_tx(OTHER);
+        set_time(&mut clock, CLOSE + 2 * DAY + 1);
+        let mut c = take(&sc, id);
+        campaign::expire(&mut c, &clock, sc.ctx());
+        assert!(campaign::pool_value(&c) == 0);
+        ts::return_shared(c);
+        assert!(status(&mut sc, id) == S_EXPIRED);
+        assert!(sui_owned(&mut sc, ORG) - org_before == pool);
+        finish(sc, clock);
+        return
+    };
+
+    commit(&mut sc, &mut clock, id, n);
+    if (n == 0) {
+        assert!(status(&mut sc, id) == S_SETTLED);
+        assert!(sui_owned(&mut sc, ORG) - org_before == pool);
+        finish(sc, clock);
+        return
+    };
+
+    draw(&mut sc, id);
+    sc.next_tx(OTHER);
+    let c = take(&sc, id);
+    let winners = campaign::winners(&c);
+    let k_eff = if ((k as u32) < n) (k as u64) else (n as u64);
+    assert!(winners.length() == k_eff);
+    let per_winner = campaign::per_winner(&c);
+    let rest = campaign::remainder(&c);
+    assert!(per_winner * k_eff + rest == pool);
+    assert!(rest < k_eff);
+    assert!(campaign::unused_pending(&c) == (rest > 0));
+    ts::return_shared(c);
+
+    pay_all_coin(&mut sc, id, n as u64);
+    if (rest > 0) {
+        sc.next_tx(OTHER);
+        let mut c = take(&sc, id);
+        campaign::reclaim_unused(&mut c, sc.ctx());
+        ts::return_shared(c);
+    };
+
+    sc.next_tx(OTHER);
+    let c = take(&sc, id);
+    assert!(campaign::status(&c) == S_SETTLED);
+    assert!(campaign::pool_value(&c) == 0);
+    assert!(campaign::remainder(&c) == 0);
+    ts::return_shared(c);
+
+    let mut paid = 0;
+    let mut r = 0;
+    while (r < winners.length()) {
+        let got = sui_owned(&mut sc, test_entrants::addr(winners[r]));
+        assert!(got == per_winner);
+        paid = paid + got;
+        r = r + 1;
+    };
+    let refunded = sui_owned(&mut sc, ORG) - org_before;
+    assert!(refunded == rest);
+    assert!(paid + refunded == pool);
+    finish(sc, clock);
+}
+
+#[test] fun prize_accounting_case_00() { run_case(0x01) }
+#[test] fun prize_accounting_case_01() { run_case(0x9e3779b97f4a7c15) }
+#[test] fun prize_accounting_case_02() { run_case(0x2545f4914f6cdd1d) }
+#[test] fun prize_accounting_case_03() { run_case(0x5851f42d4c957f2d) }
+#[test] fun prize_accounting_case_04() { run_case(0xda942042e4dd58b5) }
+#[test] fun prize_accounting_case_05() { run_case(0x14057b7ef767814f) }
+#[test] fun prize_accounting_case_06() { run_case(0xbf58476d1ce4e5b9) }
+#[test] fun prize_accounting_case_07() { run_case(0x94d049bb133111eb) }
+#[test] fun prize_accounting_case_08() { run_case(0xff51afd7ed558ccd) }
+#[test] fun prize_accounting_case_09() { run_case(0xc4ceb9fe1a85ec53) }
+#[test] fun prize_accounting_case_10() { run_case(0x632be59bd9b4e019) }
+#[test] fun prize_accounting_case_11() { run_case(0x85ebca6b) }
+#[test] fun prize_accounting_case_12() { run_case(0xc2b2ae35) }
+#[test] fun prize_accounting_case_13() { run_case(0x27d4eb2f165667c5) }
+#[test] fun prize_accounting_case_14() { run_case(0x165667b19e3779f9) }
+#[test] fun prize_accounting_case_15() { run_case(0xd6e8feb86659fd93) }
+#[test] fun prize_accounting_case_16() { run_case(0x0123456789abcdef) }
+#[test] fun prize_accounting_case_17() { run_case(0xfedcba9876543210) }
+#[test] fun prize_accounting_case_18() { run_case(0x7fb5d329728ea185) }
+#[test] fun prize_accounting_case_19() { run_case(0x81dadef4bc2dd44d) }
