@@ -52,7 +52,8 @@ export class Runner {
 
   constructor(
     private readonly chain: Chain,
-    private readonly enclave: Enclave,
+    /** null: no enclave yet. Snapshots wait; expiry, draws and payouts still run. */
+    private readonly enclave: Enclave | null,
     private readonly blobs: BlobStore,
     private readonly alerts: Alerts,
     private readonly store: StateStore,
@@ -87,6 +88,12 @@ export class Runner {
         action = plan(c, this.now(), id in s.held, objectsLeft);
         this.record(id, c.status, action);
         if (action.kind === "wait") return;
+        if (action.kind === "snapshot" && !this.enclave) {
+          // Nothing can be snapshotted without an enclave. After the commit window the plan turns to
+          // "expire" and the prize goes back to the organizer.
+          this.record(id, c.status, { kind: "wait", reason: "no enclave configured yet; refunds after the 48 h commit window" });
+          return;
+        }
         if (action.kind === "done") {
           s.done.push(id);
           delete s.held[id];
@@ -145,7 +152,7 @@ export class Runner {
       max_replies_read: c.maxRepliesRead,
       rules_json: rulesText,
     };
-    const r = await this.enclave.snapshot(req);
+    const r = await this.enclave!.snapshot(req);
     await this.check(c, r);
 
     const blobId = await this.blobs.put(enc.encode(r.snapshot_json));

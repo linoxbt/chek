@@ -3,10 +3,11 @@ export interface Config {
   network: "testnet" | "mainnet";
   suiGrpcUrl: string;
   packageId: string;
-  enclaveId: string;
-  enclaveUrl: string;
-  enclaveHmacKey: string;
-  runnerKey: string;
+  /** Absent until the enclave is registered: snapshots wait, everything else runs. */
+  enclave: { id: string; url: string; hmacKey: string } | null;
+  /** suiprivkey… from RUNNER_KEY, or null to load/create one in keyFile. */
+  runnerKey: string | null;
+  keyFile: string;
   walrusPublisher: string;
   walrusAggregator: string;
   walrusEpochs: number;
@@ -41,10 +42,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     network,
     suiGrpcUrl: env.SUI_GRPC_URL ?? d.suiGrpcUrl,
     packageId: need("PACKAGE_ID"),
-    enclaveId: need("ENCLAVE_ID"),
-    enclaveUrl: need("ENCLAVE_URL"),
-    enclaveHmacKey: need("ENCLAVE_HMAC_KEY"),
-    runnerKey: need("RUNNER_KEY"),
+    enclave: env.ENCLAVE_URL ? { id: need("ENCLAVE_ID"), url: env.ENCLAVE_URL, hmacKey: need("ENCLAVE_HMAC_KEY") } : null,
+    runnerKey: env.RUNNER_KEY || null,
+    keyFile: env.KEY_FILE ?? `${(env.STATE_FILE ?? "./runner-state.json").replace(/[^/]*$/, "") || "./"}runner.key`,
     walrusPublisher,
     walrusAggregator: env.WALRUS_AGGREGATOR ?? d.walrusAggregator,
     walrusEpochs: Number(env.WALRUS_EPOCHS ?? (network === "mainnet" ? 26 : 53)),

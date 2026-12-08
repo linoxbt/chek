@@ -72,3 +72,18 @@ state, last step, last error; no secrets) are served on `PORT`.
   `SuiGrpcClient`. Public full nodes have since switched JSON-RPC off too, so the enclave resolves SuiNS
   names through Sui GraphQL (`address(name:)` on graphql.testnet.sui.io), which closed risk A4.
 - **Blob IDs on-chain** (`rules_blob`, `blob_id`) are the UTF-8 bytes of the Walrus blob ID string.
+
+## Deploying (Railway)
+
+`railway.json` at the repository root builds `packages/runner/Dockerfile` (from the repository root, so the
+workspace's `@chek/core` comes along) and health-checks `/health`. Mount a volume at `/data`: it holds the
+state file and, unless `RUNNER_KEY` is set, the runner's own signing key, created on first start (the log and
+`/status` show its address; fund it with SUI for gas). The key never leaves the volume.
+
+| Variable | Needed | Notes |
+| --- | --- | --- |
+| `PACKAGE_ID` | yes | From `deploy/<network>.json` |
+| `NETWORK` | no | `testnet` (default) or `mainnet` |
+| `ENCLAVE_URL`, `ENCLAVE_ID`, `ENCLAVE_HMAC_KEY` | once the enclave runs | Without them the runner waits on snapshots; giveaways still expire and refund after the 48 h commit window, and draws and payouts still run |
+| `RUNNER_KEY` | no | A `suiprivkey…` to use instead of the volume key |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | no | Operator alerts |
