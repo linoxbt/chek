@@ -8,7 +8,7 @@
 //! the campaign. Rules are accepted only as canonical bytes, so their hash is the on-chain one.
 
 use super::judge::{AnthropicJudge, Judge};
-use super::suins::{NameService, SuiRpcNames};
+use super::suins::{NameService, SuiGraphqlNames};
 use super::x::{XClient, XSource};
 use super::{UpstreamError, LLM_MODEL_ID};
 use crate::AppState;
@@ -366,7 +366,7 @@ pub async fn snapshot(
     let counter = state.snapshots.counter.fetch_add(1, Ordering::SeqCst) + 1;
     let deps = Deps {
         x: XClient::new(state.secrets.x_bearer_token.clone()),
-        names: SuiRpcNames::default(),
+        names: SuiGraphqlNames::default(),
         judge: AnthropicJudge::new(state.secrets.anthropic_api_key.clone()),
     };
     let now_ms = SystemTime::now()

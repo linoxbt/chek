@@ -69,6 +69,6 @@ state, last step, last error; no secrets) are served on `PORT`.
   harmless, so one runner needs no job queue or locks. Two runners would only duplicate
   transactions that abort. Add a lock if you ever run several.
 - **gRPC, not JSON-RPC.** `@mysten/sui` 3.x has removed JSON-RPC, so the runner uses
-  `SuiGrpcClient`. The enclave's SuiNS lookup still uses JSON-RPC (A4): if full nodes drop it too,
-  that lookup moves to GraphQL or gRPC before Mainnet.
+  `SuiGrpcClient`. Public full nodes have since switched JSON-RPC off too, so the enclave resolves SuiNS
+  names through Sui GraphQL (`address(name:)` on graphql.testnet.sui.io), which closed risk A4.
 - **Blob IDs on-chain** (`rules_blob`, `blob_id`) are the UTF-8 bytes of the Walrus blob ID string.

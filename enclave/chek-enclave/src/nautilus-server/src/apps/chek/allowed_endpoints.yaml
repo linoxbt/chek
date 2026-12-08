@@ -4,4 +4,4 @@ endpoints:
   - api.x.com
   - pbs.twimg.com
   - api.anthropic.com
-  - fullnode.testnet.sui.io
+  - graphql.testnet.sui.io

@@ -28,7 +28,8 @@ pub const X_API: &str = "https://api.x.com";
 pub const ANTHROPIC_API: &str = "https://api.anthropic.com";
 pub const ANTHROPIC_VERSION: &str = "2026-10-21";
 /// Sui full node used for SuiNS lookups (Testnet build).
-pub const SUI_RPC: &str = "https://fullnode.testnet.sui.io:443";
+/// Sui GraphQL, for SuiNS lookups (public full nodes no longer serve JSON-RPC).
+pub const SUI_GRAPHQL: &str = "https://graphql.testnet.sui.io/graphql";
 
 const ATTEMPTS: u32 = 5;
 const BACKOFF_BASE: Duration = Duration::from_millis(500);
