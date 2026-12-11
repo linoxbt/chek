@@ -1,0 +1,17 @@
+{
+  "network": "testnet",
+  "publisher": "0x9a4e12553e2839de1b66ef76637aa609dc88f5f879b681abb050702dab6d4054",
+  "admin": "0x19e2656061ea512fab5773ad17e73f167d58054755d3578586fec838139705ca",
+  "publish_digest": "3WZmjeTQTpy2qjALpT1YZyoV4ahNCbKRjoGr4D59bU9D",
+  "package_id": "0x88038e199b9b1490e863ba2bf8441ee0efdf0a53affeb6cf2edfaaa3cc607c06",
+  "config_id": "0x40dab417148c688e17bfcd079a606efca1f31ed7c0f1d5cf4ddbd0421b6b79aa",
+  "admin_cap_id": "0x7733f0e737d8ed23e51ea0f6c77d43b5577a55b41bfa9bd9dc51b0edc38a72ac",
+  "pcr_admin_id": "0x5f23e764e93c4e9b693c8d57734c693a713edec86a79c73a084a27958ac9aadd",
+  "upgrade_cap_ids": [
+    "0xe82cc0261f767809982c9f24351c73b1098e31d56342a30bfa53650cf785dc9d"
+  ],
+  "enclave_config_id": "0x72166e535efac05c7904ed682a2cb08294d990d2dc730380553acb9ea4da1e84",
+  "config_digest": "J5NWN3KKH2HYmZvxbM8KT8du15b3KNj2vrD8EPzGRUBT",
+  "pcrs": "placeholder 0xff…ff (48 bytes each): no enclave can register until update_pcrs sets the real values",
+  "enclaves": []
+}
