@@ -10,21 +10,22 @@ import { Console, traceRows } from "../components/Console.tsx";
 import { Dot, StatusWord, Tag } from "../components/ui.tsx";
 import { short } from "../lib/app.ts";
 
-const STACK = ["Sui", "Sui Random", "Walrus", "Nautilus", "AWS Nitro", "SuiNS", "X API"];
+const STACK = ["Sui", "Sui Random", "Walrus", "SuiNS", "Nautilus", "AWS Nitro", "X API (optional)"];
 
 const STEPS = [
-  ["Lock the prize", "Set the prize and the rules. One signature escrows the prize on Sui and pins the rules' hash.", "$ lock 300 SUI · 3 winners"],
-  ["Post on X", "Post as usual with the giveaway link. People enter by replying with a Sui address or SuiNS name.", "$ open x.com/you/status/…"],
-  ["Draw and pay", "At close, the enclave seals the replies, Sui Random draws the winners and the prizes go straight to them.", "✓ paid · checks 12/12"],
+  ["Lock the prize", "Set the prize and who can enter: hold a SuiNS name, an NFT or a coin, or lock a refundable deposit. One signature escrows the prize and opens entries.", "$ lock 300 SUI · 3 winners"],
+  ["Share the link", "Post it anywhere: X, Discord, Telegram. People enter with their wallet in one transaction; the contract checks every requirement.", "$ share chek/g/0x…"],
+  ["Draw and pay", "At close, Sui Random draws the winners from the on-chain entry list and the prizes go straight to them. Deposits come back to everyone.", "✓ paid · deposits returned"],
 ] as const;
 
 const FAQ = [
   ["Can the organizer pick their friends as winners?", "No. Winners come from Sui's on-chain randomness, drawn in a transaction nobody can predict or retry. The organizer never touches the draw."],
-  ["Who decides which replies count?", "The rules, published before the giveaway opens and locked by hash. A sealed AWS Nitro enclave applies them to every reply and signs the list. Its code is public and pinned on-chain."],
-  ["What if the snapshot or draw never happens?", "If no snapshot is committed within 48 hours of closing, anyone can expire the giveaway and the prize goes back to the organizer. It can't get stuck."],
+  ["Who decides who can enter?", "The organizer, before the giveaway opens: a SuiNS name, an NFT, a coin balance or a refundable deposit. The contract checks them at entry and they can't change afterwards. Each NFT or name backs only one entry."],
+  ["Do I need an X account?", "No. Giveaways take entries by wallet transaction. Organizers can still choose X replies as the entry method; then a sealed AWS Nitro enclave reads the replies and applies the published rules."],
+  ["What if the draw never happens?", "Anyone can trigger the draw once entries close, so it can't be held back. For giveaways that use the enclave, if nothing is committed within 48 hours the prize goes back to the organizer."],
   ["How do I check a result myself?", "Open the giveaway page. Your browser fetches everything from Sui and Walrus and reruns every check. Search your handle to see whether you were counted, and why."],
-  ["What does the AI judge see in a Judged Draw?", "Only the reply text and the organizer's published rubric. It answers pass or fail, and winners are still drawn at random from the passes."],
-  ["Why do I need a Sui address?", "Prizes are paid straight to the address in your reply. Nobody holds them for you, and there's nothing to claim."],
+  ["What does the AI judge see in a Judged Draw?", "Only your written answer and the organizer's published rubric. It answers pass or fail, and winners are still drawn at random from the passes."],
+  ["Is the deposit a fee?", "No. Every entrant gets it back after entries close, winner or not. It only makes farming with hundreds of wallets expensive."],
 ] as const;
 
 function RulesCode({ rules }: { rules: RulesV1 }) {
@@ -148,8 +149,8 @@ export function Home() {
             Giveaways with draws <span className="coral">nobody can rig</span>
           </h1>
           <p className="lede">
-            Chek locks the prize on-chain, seals the replies in an attested enclave and draws winners with Sui's randomness. Anyone can
-            check the result, down to the last reply.
+            Chek locks the prize on-chain, records every entry on the giveaway itself and draws winners with Sui's randomness. Anyone can
+            check the result, down to the last entry.
           </p>
           <div className="actions">
             <Link className="btn coral" to="/app">Launch app <span aria-hidden>→</span></Link>
@@ -197,8 +198,8 @@ export function Home() {
         <div className="entrant-band card">
           <div>
             <Tag>For entrants</Tag>
-            <h2>Entering takes one reply.</h2>
-            <p className="lede">No sign-up, no wallet signature, no fee. Reply to the post with your Sui address or SuiNS name and follow the rules. If you win, the prize lands in your wallet by itself.</p>
+            <h2>Entering takes one transaction.</h2>
+            <p className="lede">No sign-up and no fee. Connect your wallet, meet the organizer's requirements and press Enter. If you win, the prize lands in your wallet by itself, and any deposit comes back either way.</p>
             <div className="actions">
               <Link className="btn coral" to="/giveaways?f=open">Find a giveaway to enter <span aria-hidden>→</span></Link>
               <Link className="btn dark" to="/entries">Check my entries</Link>
@@ -206,7 +207,7 @@ export function Home() {
           </div>
           <ol className="entrant-steps">
             <li><span className="step-num mono small-num">01</span><div><strong>Open a giveaway</strong><span className="dim small">See the prize, the rules and the time left.</span></div></li>
-            <li><span className="step-num mono small-num">02</span><div><strong>Reply on X</strong><span className="dim small">Chek writes the reply for you, address and required words included.</span></div></li>
+            <li><span className="step-num mono small-num">02</span><div><strong>Enter with your wallet</strong><span className="dim small">Chek shows what you hold against each requirement before you sign.</span></div></li>
             <li><span className="step-num mono small-num">03</span><div><strong>Check your result</strong><span className="dim small">After the draw, see whether you were counted, if you won, and the payout transaction.</span></div></li>
           </ol>
         </div>

@@ -2,6 +2,8 @@ import { canonicalRules, rulesHash, toHex, validateRules, type RulesV1 } from "@
 
 /** What the Create form collects. Defaults are the values most giveaways use. */
 export interface RulesForm {
+  /** "sui": people enter with a transaction in the Chek app (no X needed). "x": replies to an X post. */
+  source: "sui" | "x";
   mode: "draw" | "judged";
   directRepliesOnly: boolean;
   minAccountAgeDays: number;
@@ -13,6 +15,7 @@ export interface RulesForm {
 }
 
 export const DEFAULT_FORM: RulesForm = {
+  source: "sui",
   mode: "draw",
   directRepliesOnly: true,
   minAccountAgeDays: 30,
@@ -30,6 +33,14 @@ const list = (s: string, sep: RegExp) =>
   s.split(sep).map((x) => x.trim()).filter(Boolean);
 
 export function toRules(f: RulesForm): RulesV1 {
+  const rubric = f.mode === "judged" ? { prompt: f.rubric.trim(), model: PINNED_MODEL } : null;
+  if (f.source === "sui") {
+    // Who may enter lives on the giveaway object (requirements), so the X-only fields are off.
+    return {
+      v: 1, platform: "sui", mode: f.mode, entry: "transaction", direct_replies_only: false, min_account_age_days: 0, min_followers: 0,
+      required_text: [], require_media: false, exclude_author_ids: [], exclude_post_author: true, rubric,
+    };
+  }
   return {
     v: 1,
     platform: "x",
@@ -42,7 +53,7 @@ export function toRules(f: RulesForm): RulesV1 {
     require_media: f.requireMedia,
     exclude_author_ids: [...new Set(list(f.excludeAuthorIds, /[\s,]+/))],
     exclude_post_author: true,
-    rubric: f.mode === "judged" ? { prompt: f.rubric.trim(), model: PINNED_MODEL } : null,
+    rubric,
   };
 }
 

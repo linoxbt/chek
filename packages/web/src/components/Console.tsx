@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { Status } from "@chek/core";
+import { SOURCE_ONCHAIN, Status } from "@chek/core";
 import type { VerifyReport } from "../lib/verify-page.ts";
 import { explorerTx, fmtSui, short } from "../lib/app.ts";
 import { prizeText, when } from "./bits.tsx";
@@ -20,7 +20,10 @@ export function traceRows(r: VerifyReport): TraceRow[] {
   const s = c.snapshot;
   const coin = c.coinType.split("::").pop();
   const rows: TraceRow[] = [{ ref: short(c.id), what: "Prize locked", value: prizeText(c), tone: "ok", status: "escrowed" }];
-  if (c.openedAt) rows.push({ ref: `post ${c.postId.slice(-6)}`, what: "Opened on X", value: when(c.openedAt), tone: "ok", status: "open" });
+  const onchain = c.source === SOURCE_ONCHAIN;
+  if (c.openedAt && onchain) rows.push({ ref: short(c.id), what: "Entries opened", value: when(c.openedAt), tone: "ok", status: "open" });
+  else if (c.openedAt) rows.push({ ref: `post ${c.postId.slice(-6)}`, what: "Opened on X", value: when(c.openedAt), tone: "ok", status: "open" });
+  if (onchain && c.entries.length) rows.push({ ref: "entry list", what: "Wallets entered", value: String(c.entries.length), tone: "ok", status: c.status === Status.OPEN ? "live" : "final" });
   if (s) {
     const d = r.history.committedDigest;
     rows.push({ ref: d ? short(d) : "—", href: d && explorerTx(d), what: "Snapshot sealed", value: `${s.n} of ${s.repliesSeen} replies`, tone: "ok", status: "signed" });
@@ -30,8 +33,13 @@ export function traceRows(r: VerifyReport): TraceRow[] {
     rows.push({ ref: d ? short(d) : "—", href: d && explorerTx(d), what: "Winners drawn", value: `${r.winners.length} by Sui Random`, tone: "ok", status: "random" });
   }
   for (const w of r.winners) {
-    if (w.payout) rows.push({ ref: short(w.payout.digest), href: explorerTx(w.payout.digest), what: `Paid @${w.entrant?.handle ?? "winner"}`, value: c.prizeKind === 0 ? `+${fmtSui(BigInt(w.payout.amount))} ${coin}` : "+1 prize", tone: "ok", status: "confirmed" });
-    else rows.push({ ref: "—", what: `Pay @${w.entrant?.handle ?? "winner"}`, value: "queued", tone: "warn", status: "pending" });
+    const who = w.entrant?.handle ? `@${w.entrant.handle}` : w.entrant ? short(w.entrant.address) : "winner";
+    if (w.payout) rows.push({ ref: short(w.payout.digest), href: explorerTx(w.payout.digest), what: `Paid ${who}`, value: c.prizeKind === 0 ? `+${fmtSui(BigInt(w.payout.amount))} ${coin}` : "+1 prize", tone: "ok", status: "confirmed" });
+    else rows.push({ ref: "—", what: `Pay ${who}`, value: "queued", tone: "warn", status: "pending" });
+  }
+  if (onchain && c.reqs.depositMist > 0n && c.entries.length && c.status !== Status.OPEN) {
+    const done = c.depositsRefunded >= c.entries.length;
+    rows.push({ ref: "deposits", what: "Deposits returned", value: `${c.depositsRefunded} of ${c.entries.length}`, tone: done ? "ok" : "warn", status: done ? "returned" : "pending" });
   }
   if (c.status === Status.EXPIRED) rows.push({ ref: "—", what: "Expired", value: "refunded to organizer", tone: "warn", status: "refunded" });
   if (c.status === Status.CANCELLED) rows.push({ ref: "—", what: "Cancelled", value: "refunded to organizer", tone: "idle", status: "cancelled" });
@@ -69,10 +77,21 @@ export function Console({ report, chrome = true, url, verifyHref }: { report: Ve
   const s = c.snapshot;
   const passed = report.checks.filter((k) => k.state === "pass").length;
   const failed = report.checks.filter((k) => k.state === "fail").length;
+  const onchain = c.source === SOURCE_ONCHAIN;
+  const n = c.entries.length;
   const tiles = [
     { k: "Prize pool", v: prizeText(c), sub: `${c.k} winner${c.k === 1 ? "" : "s"}` },
-    { k: "Replies", v: s ? String(s.repliesSeen) : "—", sub: s ? "read by the enclave" : "after close" },
-    { k: "Eligible", v: s ? String(s.n) : "—", sub: s ? "met the rules" : "after close" },
+    ...(onchain
+      ? [
+          { k: "Entries", v: String(n), sub: c.status === Status.OPEN ? "on-chain, live" : "on-chain, final" },
+          s
+            ? { k: "Passed judge", v: String(s.n), sub: "AI pass/fail" }
+            : { k: "Deposit", v: c.reqs.depositMist > 0n ? `${fmtSui(c.reqs.depositMist)} SUI` : "none", sub: c.reqs.depositMist > 0n ? "refundable" : "free to enter" },
+        ]
+      : [
+          { k: "Replies", v: s ? String(s.repliesSeen) : "—", sub: s ? "read by the enclave" : "after close" },
+          { k: "Eligible", v: s ? String(s.n) : "—", sub: s ? "met the rules" : "after close" },
+        ]),
     { k: "Checks", v: `${passed}/${report.checks.length}`, sub: failed ? `${failed} failed` : "passing", tone: failed ? "bad" : "ok" },
   ];
   const rows = traceRows(report);
@@ -102,6 +121,15 @@ export function Console({ report, chrome = true, url, verifyHref }: { report: Ve
             </div>
           ))}
         </div>
+        {onchain && !s && n > 0 && c.winners.length > 0 && (
+          <div className="card-inner">
+            <div className="row between">
+              <span>Entries → winners</span>
+              <span className="mono dim small">{n} → {report.winners.length}</span>
+            </div>
+            <Funnel points={[{ label: "Entries", value: n }, { label: "Winners", value: report.winners.length }]} />
+          </div>
+        )}
         {s && (
           <div className="card-inner">
             <div className="row between">

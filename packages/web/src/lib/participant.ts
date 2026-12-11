@@ -2,7 +2,7 @@
  * The entrant's side: what the rules ask of a reply, how to write one the enclave will accept, and where
  * someone's entries ended up. Mirrors enclave/…/chek-core/src/filter.rs (extract_address, required text).
  */
-import { Status, type Campaign, type RulesV1, type SnapshotDocument, type SnapshotEntrant } from "@chek/core";
+import { SOURCE_ONCHAIN, Status, type Campaign, type RulesV1, type SnapshotDocument, type SnapshotEntrant } from "@chek/core";
 import type { Reader } from "./reader.ts";
 
 export interface Requirement {
@@ -10,8 +10,36 @@ export interface Requirement {
   detail?: string;
 }
 
+/** SuiNS registration NFT types (the defining package's ID), by network. */
+export const SUINS_TYPES = [
+  "0x22fa05f21b1ad71442491220bb9338f7b7095fe35000ef88d5400d28523bdd93::suins_registration::SuinsRegistration",
+  "0xd22b24490e0bae52676651b4f56660a5ff8022a2576e0089f79b3c88d44e08f0::suins_registration::SuinsRegistration",
+];
+export const isSuinsType = (t: string) => SUINS_TYPES.includes(t);
+export const typeLabel = (t: string) => (isSuinsType(t) ? "a SuiNS name" : `an object of type ${t.split("::").slice(-2).join("::")}`);
+
+/** The requirements set on an on-chain giveaway, as a checklist. */
+export function describeOnchain(c: Campaign, r: RulesV1 | null, fmtSui: (m: bigint) => string): Requirement[] {
+  const out: Requirement[] = [
+    { text: "Enter with your wallet", detail: "One transaction in the Chek app. The prize is paid to the wallet that enters." },
+  ];
+  for (const t of c.reqs.objectTypes) {
+    out.push({ text: `Own ${typeLabel(t)}`, detail: isSuinsType(t) ? "Any .sui name you hold. Each name can back one entry." : `Full type: ${t}. Each object can back one entry.` });
+  }
+  if (c.reqs.coinType) out.push({ text: `Hold at least ${c.reqs.coinMin.toString()} units of ${c.reqs.coinType.split("::").at(-1)}`, detail: `Coin type ${c.reqs.coinType}. It stays in your wallet.` });
+  if (c.reqs.depositMist > 0n) out.push({ text: `Lock a ${fmtSui(c.reqs.depositMist)} SUI deposit`, detail: "Returned to every entrant, winner or not, once entries close." });
+  if (c.mode === 1 && r?.rubric) out.push({ text: "Write an answer that meets the judge's rubric", detail: `An AI judge marks each answer pass or fail against: “${r.rubric.prompt}”` });
+  out.push({ text: "One entry per wallet", detail: "The contract refuses a second entry from the same wallet." });
+  return out;
+}
+
 /** The rules as a checklist an entrant can follow. */
 export function describeRules(r: RulesV1): Requirement[] {
+  if (r.platform === "sui") {
+    const out: Requirement[] = [{ text: "Enter with your wallet in the Chek app", detail: "Requirements are listed on the giveaway and checked by the contract." }];
+    if (r.mode === "judged" && r.rubric) out.push({ text: "Meet the judge's rubric", detail: `An AI judge marks each answer pass or fail against: “${r.rubric.prompt}”` });
+    return out;
+  }
   const out: Requirement[] = [
     { text: "Reply with your Sui address or SuiNS name", detail: "A full 0x address (64 hex digits) or a name like yeti.sui. Prizes are paid to it directly." },
   ];
@@ -86,7 +114,24 @@ export interface EntryResult {
  * so they can't be found this way: the giveaway page finds them by reply link.
  */
 export async function findEntries(reader: Reader, q: EntrantQuery, campaigns?: Campaign[]): Promise<EntryResult[]> {
-  const all = (campaigns ?? (await reader.campaigns())).filter((c) => c.snapshot && c.snapshot.n > 0);
+  const list = campaigns ?? (await reader.campaigns());
+  // On-chain Random Draws: the entry list is the giveaway object itself.
+  const onchain = "address" in q
+    ? await Promise.all(
+        list
+          .filter((c) => c.source === SOURCE_ONCHAIN && !c.snapshot && c.entries.includes(q.address))
+          .map(async (c): Promise<EntryResult> => {
+            const i = c.entries.indexOf(q.address);
+            const r = c.winners.indexOf(i);
+            const rank = r < 0 ? null : r + 1;
+            const paid = rank !== null && !!c.paid[rank - 1];
+            const payoutDigest = paid ? (await reader.history(c.id)).payouts.find((p) => p.rank === rank - 1)?.digest : undefined;
+            const entrant: SnapshotEntrant = { i, reply_id: "", author_id: String(i), handle: "", address: q.address, via: "onchain", verdict: "" };
+            return { campaign: c, entrant, rank, paid, payoutDigest };
+          }),
+      )
+    : [];
+  const all = list.filter((c) => c.snapshot && c.snapshot.n > 0);
   const dec = new TextDecoder();
   const results = await Promise.all(
     all.map(async (c): Promise<EntryResult | null> => {
@@ -106,7 +151,7 @@ export async function findEntries(reader: Reader, q: EntrantQuery, campaigns?: C
       return { campaign: c, entrant: e, rank, paid, payoutDigest };
     }),
   );
-  return results.filter((x): x is EntryResult => x !== null).sort((a, b) => b.campaign.closesAt - a.campaign.closesAt);
+  return [...onchain, ...results.filter((x): x is EntryResult => x !== null)].sort((a, b) => b.campaign.closesAt - a.campaign.closesAt);
 }
 
 export const isEnterable = (c: Campaign, now: number) => c.status === Status.OPEN && c.closesAt > now;

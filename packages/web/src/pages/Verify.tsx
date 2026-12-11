@@ -1,18 +1,19 @@
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Mode, Status, type ReasonCode } from "@chek/core";
+import { Mode, SOURCE_ONCHAIN, Status, type Campaign, type ReasonCode } from "@chek/core";
 import { lookupEntrant, REASON_TEXT, verifyCampaign, type VerifyReport } from "../lib/verify-page.ts";
 import { config } from "../lib/config.ts";
 import { countdown, useNow } from "../lib/time.ts";
 import { Empty, Skeleton, SkeletonTiles } from "../components/states.tsx";
-import { explorerObj, explorerTx, reader, short, xPost } from "../lib/app.ts";
+import { explorerObj, explorerTx, fmtSui, reader, short, xPost } from "../lib/app.ts";
 import { Copy, modeName, prizeText, StatusBadge, when } from "../components/bits.tsx";
 import { Console } from "../components/Console.tsx";
 import { EnterCard } from "../components/EnterCard.tsx";
+import { OnchainEnterCard } from "../components/OnchainEnterCard.tsx";
 import { HowPicked } from "../components/HowPicked.tsx";
 import { LiveActivity, LiveTicker } from "../components/LiveActivity.tsx";
-import { describeRules } from "../lib/participant.ts";
+import { describeOnchain, describeRules } from "../lib/participant.ts";
 import { Dot, StatusWord } from "../components/ui.tsx";
 
 type TabKey = "summary" | "entrants" | "checks" | "details";
@@ -21,15 +22,26 @@ export function Verify() {
   const { id = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const now = useNow(1000);
-  const q = useQuery({ queryKey: ["verify", id], queryFn: () => verifyCampaign(reader, id) });
+  const q = useQuery({
+    queryKey: ["verify", id],
+    queryFn: () => verifyCampaign(reader, id),
+    // On-chain entries arrive as transactions: keep an open giveaway's list current.
+    refetchInterval: (query) => {
+      const c = query.state.data?.campaign;
+      return c && c.source === SOURCE_ONCHAIN && c.status === Status.OPEN ? 8000 : false;
+    },
+  });
   if (q.isPending) return <VerifySkeleton />;
   if (q.error) return <Empty title="Couldn't load this giveaway">{q.error instanceof Error ? q.error.message : String(q.error)}</Empty>;
   const r = q.data;
   const c = r.campaign;
   const failed = r.checks.filter((k) => k.state === "fail").length;
+  const onchain = c.source === SOURCE_ONCHAIN;
   const tabs: { key: TabKey; label: string; count?: string }[] = [
     { key: "summary", label: "Summary" },
-    ...(r.doc
+    ...(onchain && !r.doc
+      ? [{ key: "entrants" as const, label: c.status === Status.OPEN ? "Live entries" : "Entrants", count: String(c.entries.length) }]
+      : r.doc
       ? [{ key: "entrants" as const, label: "Entrants", count: String(r.doc.entrants.length + r.doc.excluded.length) }]
       : c.status === Status.OPEN
         ? [{ key: "entrants" as const, label: "Live entries", count: "live" }]
@@ -71,10 +83,10 @@ export function Verify() {
 
         {tab === "summary" && (
           <>
-            {c.status === Status.OPEN && <EnterCard campaign={c} rules={r.rules} />}
-            {c.status === Status.OPEN && <LiveTicker campaignId={c.id} onOpen={() => setParams({ tab: "entrants" }, { replace: true })} />}
+            {c.status === Status.OPEN && (onchain ? <OnchainEnterCard campaign={c} rules={r.rules} /> : <EnterCard campaign={c} rules={r.rules} />)}
+            {c.status === Status.OPEN && !onchain && <LiveTicker campaignId={c.id} onOpen={() => setParams({ tab: "entrants" }, { replace: true })} />}
             <Console report={r} chrome={false} />
-            {(c.status === Status.OPEN || c.status === Status.DRAFT) && <HowPicked judged={c.mode === Mode.JUDGED} k={c.k} compact />}
+            {(c.status === Status.OPEN || c.status === Status.DRAFT) && <HowPicked judged={c.mode === Mode.JUDGED} k={c.k} compact onchain={onchain} />}
             <div className="two">
               {r.doc && <Lookup report={r} />}
               {r.winners.length > 0 && (
@@ -85,7 +97,7 @@ export function Verify() {
                       <li key={w.rank}>
                         <span className="step-num mono small-num">{String(w.rank).padStart(2, "0")}</span>
                         <span className="who">
-                          <strong>@{w.entrant?.handle ?? "?"}</strong>
+                          <strong>{w.entrant?.handle ? `@${w.entrant.handle}` : w.entrant ? `Entry #${w.index + 1}` : "?"}</strong>
                           <span className="mono dim small">{w.entrant ? short(w.entrant.address) : ""}</span>
                         </span>
                         {w.payout ? <a href={explorerTx(w.payout.digest)}><StatusWord tone="ok">paid</StatusWord></a> : <StatusWord tone={c.paid[w.rank - 1] ? "ok" : "warn"}>{c.paid[w.rank - 1] ? "paid" : "pending"}</StatusWord>}
@@ -99,7 +111,8 @@ export function Verify() {
         )}
 
         {tab === "entrants" && r.doc && <Entrants report={r} />}
-        {tab === "entrants" && !r.doc && c.status === Status.OPEN && <LiveActivity campaignId={c.id} />}
+        {tab === "entrants" && !r.doc && onchain && <OnchainEntrants campaign={c} />}
+        {tab === "entrants" && !r.doc && !onchain && c.status === Status.OPEN && <LiveActivity campaignId={c.id} />}
 
         {tab === "checks" && (
           <section>
@@ -129,7 +142,7 @@ export function Verify() {
               <>
                 <h3 className="h3">Rules</h3>
                 <ul className="rules-list">
-                  {describeRules(r.rules).map((q) => <li key={q.text}><strong>{q.text}</strong>{q.detail && <span className="dim small"> {q.detail}</span>}</li>)}
+                  {(onchain ? describeOnchain(c, r.rules, fmtSui) : describeRules(r.rules)).map((q) => <li key={q.text}><strong>{q.text}</strong>{q.detail && <span className="dim small"> {q.detail}</span>}</li>)}
                 </ul>
               </>
             )}
@@ -176,6 +189,54 @@ export function Verify() {
 }
 
 const PAGE = 25;
+
+/** On-chain entrants, newest first, with winners marked. Read straight from the giveaway object. */
+function OnchainEntrants({ campaign: c }: { campaign: Campaign }) {
+  const [term, setTerm] = useState("");
+  const [page, setPage] = useState(0);
+  const t = term.trim().toLowerCase();
+  const rows = c.entries.map((address, i) => ({ address, i })).reverse().filter((e) => !t || e.address.includes(t));
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  const p = Math.min(page, pages - 1);
+  return (
+    <section>
+      <div className="toolbar">
+        <p className="dim small">
+          {c.status === Status.OPEN ? <><Dot tone="bad" /> Live: entries appear here within seconds of their transaction.</> : "Final entry list, recorded on the giveaway object."}
+        </p>
+        <div className="toolbar-right">
+          <input className="search" value={term} onChange={(e) => { setTerm(e.target.value); setPage(0); }} placeholder="Filter by address" aria-label="Filter entrants" />
+        </div>
+      </div>
+      {rows.length === 0 ? (
+        <Empty title={c.entries.length ? "No matches" : "No entries yet"}>{c.entries.length ? "Try a different filter." : "Be the first: enter from the Summary tab."}</Empty>
+      ) : (
+        <div className="gtable etable" role="table" aria-label="Entrants">
+          <div className="et-row gt-head mono-label" role="row"><span>#</span><span>Wallet</span><span>Deposit</span><span>Via</span><span>Result</span></div>
+          {rows.slice(p * PAGE, p * PAGE + PAGE).map((e) => {
+            const rank = c.winners.indexOf(e.i);
+            return (
+              <div className="et-row" role="row" key={e.i}>
+                <span className="mono dim">{String(e.i + 1).padStart(3, "0")}</span>
+                <span><a href={explorerObj(e.address).replace("/object/", "/account/")}>{short(e.address)}</a></span>
+                <span className="mono dim">{c.reqs.depositMist === 0n ? "—" : e.i < c.depositsRefunded ? "returned" : "locked"}</span>
+                <span className="mono dim">on-chain</span>
+                <span>{rank >= 0 ? <StatusWord tone="ok">{`winner #${rank + 1}`}</StatusWord> : <StatusWord tone="idle">entrant</StatusWord>}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {pages > 1 && (
+        <div className="pager">
+          <button type="button" className="btn dark small" disabled={p === 0} onClick={() => setPage(p - 1)}>← Newer</button>
+          <span className="mono dim">{p + 1} / {pages}</span>
+          <button type="button" className="btn dark small" disabled={p >= pages - 1} onClick={() => setPage(p + 1)}>Older →</button>
+        </div>
+      )}
+    </section>
+  );
+}
 
 /** Every entrant (with winners marked) and every excluded reply with its reason. */
 function Entrants({ report }: { report: VerifyReport }) {
@@ -262,7 +323,15 @@ function VerifySkeleton() {
 function summary(r: VerifyReport): string {
   const c = r.campaign;
   const s = c.snapshot;
+  const onchain = c.source === SOURCE_ONCHAIN;
   if (c.status === Status.DRAFT) return "This giveaway is being set up. Its prize is locked but it has not been posted on X yet.";
+  if (onchain && c.status === Status.OPEN) return `Open until ${when(c.closesAt)}. Enter with your wallet below; ${c.entries.length} ${c.entries.length === 1 ? "wallet has" : "wallets have"} entered. The prize is locked on-chain until the draw.`;
+  if (onchain && !s) {
+    const n = c.entries.length;
+    if (n === 0) return "Nobody entered, so the prize went back to the organizer.";
+    if (!r.ok) return `${n} wallets entered. Some checks below failed, so don't trust this result until they are explained.`;
+    return `${n} wallet${n === 1 ? "" : "s"} entered on-chain and ${r.winners.length} winner${r.winners.length === 1 ? " was" : "s were"} drawn by Sui's randomness. No X account or enclave was involved.`;
+  }
   if (c.status === Status.CANCELLED) return "The organizer cancelled this giveaway before it opened, and the prize went back to them.";
   if (c.status === Status.EXPIRED) return "No snapshot was committed within 48 hours of closing, so the prize went back to the organizer. Nobody was picked.";
   if (c.status === Status.OPEN) return `Open until ${when(c.closesAt)}. Reply to the post with your Sui address or SuiNS name to enter. The prize is locked on-chain until then.`;

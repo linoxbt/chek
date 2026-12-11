@@ -26,10 +26,37 @@ describe("verifyCampaign", () => {
 
   it("an open giveaway has no snapshot yet and nothing failing", async () => {
     const r = new DemoReader();
-    const open = (await r.campaigns()).find((c) => c.status === Status.OPEN)!;
+    const open = (await r.campaigns()).find((c) => c.status === Status.OPEN && c.source === 0)!;
     const rep = await verifyCampaign(r, open.id);
     expect(rep.ok).toBe(true);
     expect(rep.checks.at(-1)).toMatchObject({ id: "snapshot", state: "pending" });
+  });
+
+  it("an on-chain Random Draw verifies from the giveaway object alone", async () => {
+    const r = new DemoReader();
+    const all = await r.campaigns();
+    const open = all.find((c) => c.status === Status.OPEN && c.source === 1)!;
+    const live = await verifyCampaign(r, open.id);
+    expect(live.ok).toBe(true);
+    expect(live.checks.map((c) => [c.id, c.state])).toEqual([["rules", "pass"], ["mode", "pass"], ["entries", "pass"], ["draw", "pending"]]);
+    const settled = all.find((c) => c.status === Status.SETTLED && c.source === 1)!;
+    const done = await verifyCampaign(r, settled.id);
+    expect(done.ok).toBe(true);
+    expect(done.checks.map((c) => c.state)).toEqual(["pass", "pass", "pass", "pass", "pass"]);
+    expect(done.winners.map((w) => w.entrant?.address)).toEqual(settled.winners.map((i) => settled.entries[i]));
+  });
+
+  it("an on-chain payout to the wrong wallet fails", async () => {
+    const r = new DemoReader();
+    const settled = (await r.campaigns()).find((c) => c.status === Status.SETTLED && c.source === 1)!;
+    const orig = r.history.bind(r);
+    r.history = async (id?: string) => {
+      const h = await orig(id);
+      return { ...h, payouts: h.payouts.map((p, k) => (k === 0 ? { ...p, to: "0x" + "ee".repeat(32) } : p)) };
+    };
+    const rep = await verifyCampaign(r, settled.id);
+    expect(rep.ok).toBe(false);
+    expect(rep.checks.find((c) => c.id === "payouts")?.state).toBe("fail");
   });
 
   it("fails when the snapshot file on Walrus was changed", async () => {

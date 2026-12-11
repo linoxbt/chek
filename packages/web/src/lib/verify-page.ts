@@ -9,6 +9,7 @@ import {
   MerkleTree,
   Mode,
   parseCanonicalRules,
+  SOURCE_ONCHAIN,
   Status,
   toHex,
   verifyProof,
@@ -94,7 +95,7 @@ async function text(reader: Reader, id: string): Promise<string | null> {
 export async function verifyCampaign(reader: Reader, id: string): Promise<VerifyReport> {
   const c = await reader.campaign(id);
   const checks: VerifyCheck[] = [];
-  const history = c.snapshot ? await reader.history(id) : { committedDigest: undefined, drawnDigest: undefined, payouts: [] };
+  const history = c.snapshot || c.winners.length > 0 ? await reader.history(id) : { committedDigest: undefined, drawnDigest: undefined, payouts: [] };
 
   // 1. Rules: the Walrus document is canonical and hashes to the rules_hash fixed at creation.
   const rulesText = await text(reader, c.rulesBlob);
@@ -111,6 +112,8 @@ export async function verifyCampaign(reader: Reader, id: string): Promise<Verify
   if (rules) {
     check(checks, "mode", "Mode matches the rules", (rules.mode === "judged") === (c.mode === Mode.JUDGED), `This is a ${c.mode === Mode.JUDGED ? "Judged Draw" : "Random Draw"}, as the rules say.`, "The on-chain mode differs from the rules.");
   }
+
+  if (c.source === SOURCE_ONCHAIN && c.mode === Mode.DRAW) return verifyOnchainDraw(c, rules, history, checks);
 
   if (!c.snapshot) {
     const why = c.status === Status.EXPIRED ? "No snapshot was committed in time, so the prize went back to the organizer." : c.status === Status.CANCELLED ? "The organizer cancelled before opening." : "The snapshot is taken after the giveaway closes.";
@@ -244,6 +247,61 @@ export async function verifyCampaign(reader: Reader, id: string): Promise<Verify
     }
   }
   return finish({ campaign: c, rules, doc, enclave, history, winners: [], checks });
+}
+
+/** On-chain entries as snapshot-style rows (author_id carries the entry index). */
+export function onchainEntrants(c: Campaign): SnapshotEntrant[] {
+  return c.entries.map((address, i) => ({ i, reply_id: "", author_id: String(i), handle: "", address, via: "onchain", verdict: "" }));
+}
+
+/** A Random Draw with on-chain entries: no enclave and no snapshot, the entry list is the giveaway object. */
+function verifyOnchainDraw(c: Campaign, rules: RulesV1 | null, history: History, checks: VerifyCheck[]): VerifyReport {
+  const n = c.entries.length;
+  const closed = c.status !== Status.DRAFT && (c.status !== Status.OPEN || Date.now() > c.closesAt);
+  check(
+    checks,
+    "entries",
+    "Entries recorded on-chain",
+    rules ? rules.platform === "sui" && new Set(c.entries).size === n : null,
+    `${n} wallet${n === 1 ? "" : "s"} entered by transaction${closed ? " before entries closed" : " so far"}; the contract allows one entry per wallet and checks every requirement at entry.`,
+    rules?.platform !== "sui" ? "The rules say entries come from X, but this giveaway takes them on-chain." : "The same wallet appears twice in the entry list.",
+  );
+  const entrants = onchainEntrants(c);
+  if (c.winners.length === 0) {
+    const why = c.status === Status.SETTLED ? "Nobody entered, so the prize went back to the organizer." : c.status === Status.CANCELLED ? "The organizer cancelled before opening." : "Winners are drawn by Sui's randomness as soon as entries close.";
+    checks.push({ id: "draw", title: "Draw", state: c.status === Status.SETTLED || c.status === Status.CANCELLED ? "pass" : "pending", detail: why });
+    return finish({ campaign: c, rules, doc: null, enclave: null, history, winners: [], checks });
+  }
+  const winners: Winner[] = c.winners.map((index, rank) => ({
+    rank: rank + 1,
+    index,
+    entrant: entrants[index],
+    proofOk: index < n,
+    payout: history.payouts.find((p) => p.rank === rank),
+  }));
+  const expected = Math.min(c.k, n);
+  check(
+    checks,
+    "draw",
+    "Winners drawn with Sui Random",
+    winners.length === expected && new Set(c.winners).size === winners.length && winners.every((w) => w.proofOk),
+    history.drawnDigest
+      ? `${winners.length} distinct winners were drawn from the ${n} on-chain entries by Sui's randomness in transaction ${history.drawnDigest}.`
+      : `${winners.length} distinct winners were drawn from the ${n} on-chain entries by Sui's randomness.`,
+    `Expected ${expected} distinct winners from the entry list.`,
+  );
+  const coin = c.prizeKind === 0;
+  const paidOk = winners.every((w) => !c.paid[w.rank - 1] || (w.payout && w.entrant && w.payout.to === w.entrant.address && (!coin || BigInt(w.payout.amount) === c.perWinner)));
+  const allPaid = winners.every((w) => c.paid[w.rank - 1]);
+  check(
+    checks,
+    "payouts",
+    "Prizes paid to the winners' wallets",
+    allPaid ? paidOk : paidOk ? null : false,
+    allPaid ? "Every prize went to the wallet that made the winning entry." : "Payouts are in progress; those made so far went to the right wallets.",
+    "A payout went to a wallet other than the winner's.",
+  );
+  return finish({ campaign: c, rules, doc: null, enclave: null, history, winners, checks });
 }
 
 function finish(r: Omit<VerifyReport, "ok">): VerifyReport {

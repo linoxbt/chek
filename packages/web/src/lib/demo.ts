@@ -4,7 +4,7 @@
  * tests, screenshots and the demo video.
  */
 import fixture from "../../../../fixtures/snapshot-e2e.json";
-import { blake2b256, PRIZE_COIN, Status, toHex, type Campaign } from "@chek/core";
+import { blake2b256, canonicalRules, PRIZE_COIN, rulesHash, SOURCE_ONCHAIN, Status, toHex, type Campaign, type RulesV1 } from "@chek/core";
 import type { EnclaveConfigInfo, History, LiveEntry, LiveFeed, Reader } from "./reader.ts";
 
 const enc = new TextEncoder();
@@ -63,7 +63,50 @@ const settled: Campaign = {
 const open: Campaign = { ...settled, id: "0x" + "be".repeat(32), status: Status.OPEN, createdAt: Date.now() - 22 * 3600_000, openedAt: Date.now() - 21 * 3600_000, closesAt: Date.now() + 3 * 3600_000, snapshot: null, winners: [], paid: [], pool: 300_000_000_000n };
 
 const draft: Campaign = { ...open, id: "0x" + "d4".repeat(32), status: Status.DRAFT, postId: "0", openedAt: 0, createdAt: Date.now() - 5 * 60_000 };
+
+/** On-chain entries: no X, no enclave. Rules say platform "sui"; who may enter is on the object. */
+export const DEMO_ONCHAIN_RULES_BLOB = "demo-onchain-rules";
+const onchainRules: RulesV1 = {
+  v: 1, platform: "sui", mode: "draw", entry: "transaction", direct_replies_only: false, min_account_age_days: 0, min_followers: 0,
+  required_text: [], require_media: false, exclude_author_ids: [], exclude_post_author: true, rubric: null,
+};
+const onchainRulesText = canonicalRules(onchainRules);
+export const SUINS_TYPE_TESTNET = "0x22fa05f21b1ad71442491220bb9338f7b7095fe35000ef88d5400d28523bdd93::suins_registration::SuinsRegistration";
+const wallet = (k: number) => "0x" + (0x7000 + k).toString(16).padStart(4, "0").repeat(16);
+const onchainBase: Campaign = {
+  ...open,
+  id: "0x" + "0c".repeat(32),
+  postId: "0",
+  rulesBlob: DEMO_ONCHAIN_RULES_BLOB,
+  rulesHash: toHex(rulesHash(onchainRules)),
+  mode: 0,
+  k: 3,
+  pool: 90_000_000_000n,
+  source: SOURCE_ONCHAIN,
+  reqs: { depositMist: 100_000_000n, objectTypes: [SUINS_TYPE_TESTNET], coinType: null, coinMin: 0n, allowlistRoot: null },
+};
+const onchainSettled: Campaign = {
+  ...onchainBase,
+  id: "0x" + "0d".repeat(32),
+  status: Status.SETTLED,
+  createdAt: Date.now() - 4 * 86_400_000,
+  openedAt: Date.now() - 4 * 86_400_000,
+  closesAt: Date.now() - 3 * 86_400_000,
+  pool: 0n,
+  perWinner: 30_000_000_000n,
+  entries: Array.from({ length: 42 }, (_, k) => wallet(k)),
+  winners: [7, 22, 31],
+  paid: [true, true, true],
+  depositsRefunded: 42,
+};
 const all = [draft, open, settled];
+const onchainT0 = Date.now();
+/** The open on-chain giveaway gains an entry every few seconds, like a live chain would. */
+function onchainOpen(): Campaign {
+  const n = Math.min(60, 9 + Math.floor((Date.now() - onchainT0) / 4000));
+  const entries = Array.from({ length: n }, (_, k) => wallet(100 + k));
+  return { ...onchainBase, entries, depositsHeld: BigInt(n) * onchainBase.reqs.depositMist };
+}
 
 /** A scripted stream of replies to the open demo giveaway, revealed a few seconds apart from page load. */
 const T0 = Date.now();
@@ -84,9 +127,9 @@ const SCRIPT: Omit<LiveEntry, "created_at_ms" | "reply_id" | "author_id">[] = [
 const EVERY_MS = 4000;
 
 export class DemoReader implements Reader {
-  campaigns = async () => all;
+  campaigns = async () => [draft, onchainOpen(), open, settled, onchainSettled];
   async campaign(id: string) {
-    const c = all.find((x) => x.id === id);
+    const c = [...all, onchainOpen(), onchainSettled].find((x) => x.id === id);
     if (!c) throw new Error("No giveaway with that ID");
     return c;
   }
@@ -94,7 +137,14 @@ export class DemoReader implements Reader {
   feeMist = async () => 0n;
   enclaveConfig = async (): Promise<EnclaveConfigInfo> => ({ id: "0x" + "ec".repeat(32), name: "chek-enclave", version: 0, pcrs: PCRS });
   enclave = async () => ({ publicKey: fixture.response.public_key, configVersion: 0 });
-  async history(): Promise<History> {
+  async history(id?: string): Promise<History> {
+    if (id === onchainSettled.id) {
+      return {
+        committedDigest: undefined,
+        drawnDigest: "DemoDrawOnchain",
+        payouts: onchainSettled.winners.map((i, rank) => ({ rank, to: onchainSettled.entries[i]!, amount: "30000000000", objectId: null, digest: `DemoOnchainPay${rank}` })),
+      };
+    }
     const doc = JSON.parse(fixture.response.snapshot_json) as { entrants: { address: string }[] };
     return {
       committedDigest: "DemoCommit111",
@@ -115,8 +165,12 @@ export class DemoReader implements Reader {
     }));
     return { state: "live", poll_ms: EVERY_MS, updated_at: Date.now(), closed: false, replies_seen: entries.length, eligible: entries.filter((e) => e.status !== "excluded").length, entries: entries.reverse() };
   }
+  ownedOfType = async () => ["0x" + "5e".repeat(32)];
+  balance = async () => 10_000_000_000n;
+  coinDecimals = async () => 9;
   async blob(id: string) {
     if (id === DEMO_RULES_BLOB) return enc.encode(r.rules_json);
+    if (id === DEMO_ONCHAIN_RULES_BLOB) return enc.encode(onchainRulesText);
     if (id === DEMO_SNAPSHOT_BLOB) return enc.encode(fixture.response.snapshot_json);
     throw new Error(`no blob ${id}`);
   }

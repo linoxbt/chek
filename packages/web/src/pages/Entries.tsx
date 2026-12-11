@@ -111,7 +111,7 @@ export function Entries() {
 
       <section className="block">
         <div className="block-head">
-          <h2 className="h-block">Open now: enter with one reply</h2>
+          <h2 className="h-block">Open now: you can still enter</h2>
           <Link className="mono small" to="/giveaways?f=open">all open →</Link>
         </div>
         {list.isPending ? (

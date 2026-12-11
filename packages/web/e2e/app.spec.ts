@@ -63,9 +63,9 @@ test("'Was I counted?' explains an excluded reply", async ({ page }) => {
 
 test("giveaways list filters by status", async ({ page }) => {
   await page.goto("/giveaways");
-  await expect(page.locator("a.gt-row")).toHaveCount(2);
+  await expect(page.locator("a.gt-row")).toHaveCount(4);
   await page.getByRole("tab", { name: /Paid out/ }).click();
-  await expect(page.locator("a.gt-row")).toHaveCount(1);
+  await expect(page.locator("a.gt-row")).toHaveCount(2);
   await page.getByRole("tab", { name: /Refunded/ }).click();
   await expect(page.locator(".empty")).toBeVisible();
 });
@@ -131,7 +131,7 @@ test("my entries: a winner sees the win and the payout", async ({ page }) => {
   await expect(page.getByText("won #1")).toBeVisible();
   await expect(page.getByText(/Paid 150 SUI to/)).toBeVisible();
   await expect(page.getByRole("link", { name: "tx ↗" })).toBeVisible();
-  await expect(page.getByText("Open now: enter with one reply")).toBeVisible();
+  await expect(page.getByText("Open now: you can still enter")).toBeVisible();
   await noSidewaysScroll(page);
 });
 
@@ -144,7 +144,7 @@ test("my entries: someone with no entries gets pointed to open giveaways", async
 test("enter a giveaway: the open filter and the participant nav", async ({ page, isMobile }) => {
   await page.goto("/giveaways?f=open");
   await expect(page.getByRole("heading", { name: "Enter a giveaway" })).toBeVisible();
-  await expect(page.locator("a.gt-row")).toHaveCount(1);
+  await expect(page.locator("a.gt-row")).toHaveCount(2);
   if (!isMobile) {
     await expect(page.locator(".side-nav a.active")).toHaveText(/Enter a giveaway/);
     await page.locator(".side-nav").getByRole("link", { name: /My entries/ }).click();
@@ -154,9 +154,40 @@ test("enter a giveaway: the open filter and the participant nav", async ({ page,
 
 test("landing page invites entrants too", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Entering takes one reply." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Entering takes one transaction." })).toBeVisible();
   await page.getByRole("link", { name: /Find a giveaway to enter/ }).click();
   await expect(page).toHaveURL(/\/giveaways\?f=open$/);
+});
+
+// ── On-chain entry (no X) ──
+const ONCHAIN_OPEN = "0x" + "0c".repeat(32);
+const ONCHAIN_SETTLED = "0x" + "0d".repeat(32);
+
+test("on-chain giveaway: requirements, enter card and live entries", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(`/g/${ONCHAIN_OPEN}`);
+  const card = page.getByRole("region", { name: "How to enter" });
+  await expect(card).toBeVisible();
+  await expect(card.getByText(/SuiNS name/).first()).toBeVisible();
+  await expect(card.getByText(/0\.1 SUI/).first()).toBeVisible();
+  await expect(card.getByText(/Reply on X/)).toHaveCount(0);
+  await page.goto(`/g/${ONCHAIN_OPEN}?tab=entrants`);
+  const rows = page.getByRole("table", { name: "Entrants" }).locator(".et-row:not(.gt-head)");
+  await expect(rows.first()).toBeVisible();
+  const before = await rows.count();
+  await expect.poll(async () => rows.count(), { timeout: 20_000, intervals: [1000] }).toBeGreaterThan(before);
+  await noSidewaysScroll(page);
+  expect(errors).toEqual([]);
+});
+
+test("on-chain giveaway: settled draw verifies in the browser", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(`/g/${ONCHAIN_SETTLED}?tab=checks`);
+  await expect(page.locator(".checks li.pass").first()).toBeVisible();
+  await expect(page.locator(".checks li.fail")).toHaveCount(0);
+  await page.goto(`/g/${ONCHAIN_SETTLED}`);
+  await expect(page.getByText(/Entry #\d+/).first()).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 // ── Live activity and winner selection ──

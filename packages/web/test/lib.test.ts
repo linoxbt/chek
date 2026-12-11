@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseCanonicalRules } from "@chek/core";
 import { buildRules, DEFAULT_FORM, PINNED_MODEL } from "../src/lib/rules-form.ts";
 import { giveawayLink, parsePostUrl, postTimeMs } from "../src/lib/post.ts";
-import { cancelTx, createCoinGiveawayTx, createObjectGiveawayTx, openTx } from "../src/lib/organizer.ts";
+import { cancelTx, createCoinGiveawayTx, createObjectGiveawayTx, enterTx, openTx } from "../src/lib/organizer.ts";
 
 const ids = { packageId: "0x" + "11".repeat(32), configId: "0x" + "22".repeat(32), enclaveConfigId: "0x" + "33".repeat(32) };
 const sender = "0x" + "44".repeat(32);
@@ -25,7 +25,7 @@ describe("post links", () => {
 
 describe("rules form", () => {
   it("builds canonical rules that round-trip", () => {
-    const b = buildRules({ ...DEFAULT_FORM, requiredText: " #sui , gm ", excludeAuthorIds: "1 2, 2" });
+    const b = buildRules({ ...DEFAULT_FORM, source: "x", requiredText: " #sui , gm ", excludeAuthorIds: "1 2, 2" });
     if (!b.ok) throw new Error(b.errors.join());
     const back = parseCanonicalRules(b.text);
     expect(back.ok && back.rules).toEqual(b.rules);
@@ -55,6 +55,20 @@ describe("organizer transactions", () => {
     const tx = createObjectGiveawayTx(ids, params, "0x5::nft::Nft", ["0x" + "a1".repeat(32), "0x" + "a2".repeat(32), "0x" + "a3".repeat(32)]);
     expect(calls(tx).filter((n) => n !== "$Intent")).toEqual(["create", "deposit_object", "deposit_object", "deposit_object", "share", "TransferObjects"]);
     expect(() => createObjectGiveawayTx(ids, params, "0x5::nft::Nft", ["0x1"])).toThrow(/exactly 3/);
+  });
+  it("sets on-chain requirements and opens entries before sharing", () => {
+    const onchain = { depositMist: 100_000_000n, objectTypes: ["0x5::nft::Pass"], coin: { type: "0x6::usdc::USDC", min: 5n } };
+    const tx = createCoinGiveawayTx(ids, { ...params, onchain }, "0x2::sui::SUI", 300n);
+    expect(calls(tx).filter((n) => n !== "$Intent")).toEqual([
+      "create", "fund_coin", "use_onchain_entries", "require_object", "require_coin", "require_deposit", "open_entries", "share", "TransferObjects",
+    ]);
+  });
+  it("enters with each proof, the deposit and the answer in one transaction", () => {
+    const tx = enterTx(ids, {
+      campaignId: "0x" + "c1".repeat(32), coinType: "0x2::sui::SUI", sender: "0x" + "05".repeat(32),
+      objectIds: [{ type: "0x5::nft::Pass", id: "0x" + "a1".repeat(32) }], coin: null, depositMist: 0n, answer: "",
+    });
+    expect(calls(tx).filter((n) => n !== "$Intent")).toEqual(["begin_entry", "prove_object", "zero", "enter"]);
   });
   it("opens and cancels with the cap", () => {
     expect(calls(openTx(ids, "0x" + "c1".repeat(32), "0x2::sui::SUI", "0x" + "ca".repeat(32), "1994000000000000000"))).toEqual(["open"]);

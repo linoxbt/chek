@@ -17,6 +17,11 @@ export interface Reader {
   blob(id: string): Promise<Uint8Array>;
   /** Admin capabilities `owner` holds: PcrAdmin (enclave PCRs) and AdminCap (fees, limits). */
   adminCaps(owner: string): Promise<{ pcrAdmin: string | null; adminCap: string | null }>;
+  /** Object IDs of type `type` owned by `owner` (to prove an entry requirement). */
+  ownedOfType(owner: string, type: string): Promise<string[]>;
+  /** Total balance of `coinType` held by `owner`. */
+  balance(owner: string, coinType: string): Promise<bigint>;
+  coinDecimals(coinType: string): Promise<number>;
   /** Provisional live entries for an open giveaway (the runner's feed). */
   liveFeed(id: string): Promise<LiveFeed>;
 }
@@ -146,6 +151,22 @@ export class ChainReader implements Reader {
     const first = async (type: string) => (await this.client.listOwnedObjects({ owner, type, limit: 1 })).objects[0]?.objectId ?? null;
     const [pcrAdmin, adminCap] = await Promise.all([first(`${this.pkg}::enclave_app::PcrAdmin`), first(`${this.pkg}::config::AdminCap`)]);
     return { pcrAdmin, adminCap };
+  }
+
+  async ownedOfType(owner: string, type: string) {
+    const { objects } = await this.client.listOwnedObjects({ owner, type, limit: 50 });
+    return objects.map((o) => o.objectId);
+  }
+
+  async balance(owner: string, coinType: string) {
+    const r = await this.client.getBalance({ owner, coinType });
+    return BigInt(r.balance.balance);
+  }
+
+  async coinDecimals(coinType: string) {
+    const { coinMetadata } = await this.client.getCoinMetadata({ coinType });
+    if (!coinMetadata) throw new Error(`No coin metadata for ${coinType}`);
+    return coinMetadata.decimals;
   }
 
   async liveFeed(id: string): Promise<LiveFeed> {
