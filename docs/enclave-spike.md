@@ -1,5 +1,8 @@
 # Phase 2: enclave spike and go/no-go
 
+> **Start with [setup-guide.md](setup-guide.md)**: getting the keys, running the enclave, and putting it on-chain
+> from the Admin page. This file keeps the spike's technical detail and go/no-go criteria.
+
 **Question it answers (assumption A1):** can a Nautilus enclave on AWS Nitro call `api.x.com`
 and `api.anthropic.com` over TLS terminated inside the enclave? It also checks A10 (full-archive
 search on `conversation_id` with a pay-per-use X account). **Gate: 2 Dec 2026.**
@@ -54,13 +57,15 @@ spike proves it end to end and returns the result signed by the enclave's attest
 4. **Run the spike** from your machine:
 
    ```sh
+   export ENCLAVE_HMAC_KEY=…   # /spike requires the same HMAC as /snapshot
    deploy/spike.sh http://<instance-ip>:3000 <id of any public X post>
    ```
 
    It prints `health_check` (every allowed host should be `true`), the signed report, and the
    go/no-go checks. Results are kept in `deploy/spike/`.
 
-5. **Register on Testnet** (needs a release build):
+5. **Register on Testnet** (needs a release build). Testnet is already published: use the Admin page
+   (setup-guide.md, Part 5) to set the PCRs and register. The CLI route below is for a fresh network:
 
    ```sh
    sui client switch --env testnet

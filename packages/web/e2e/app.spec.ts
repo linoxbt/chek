@@ -192,3 +192,8 @@ test("how winners are picked is explained to hosts and entrants", async ({ page 
   await page.goto(`/g/${OPEN}`);
   await expect(page.getByRole("region", { name: "How winners are picked" })).toContainText("draws 3 winners");
 });
+
+test("admin page explains it needs a live network in demo mode", async ({ page }) => {
+  await page.goto("/admin");
+  await expect(page.getByText("Admin tools work on a live network")).toBeVisible();
+});

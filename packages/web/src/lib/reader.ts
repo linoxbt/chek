@@ -15,6 +15,8 @@ export interface Reader {
   enclave(id: string): Promise<{ publicKey: string; configVersion: number }>;
   history(campaignId: string): Promise<History>;
   blob(id: string): Promise<Uint8Array>;
+  /** Admin capabilities `owner` holds: PcrAdmin (enclave PCRs) and AdminCap (fees, limits). */
+  adminCaps(owner: string): Promise<{ pcrAdmin: string | null; adminCap: string | null }>;
   /** Provisional live entries for an open giveaway (the runner's feed). */
   liveFeed(id: string): Promise<LiveFeed>;
 }
@@ -138,6 +140,12 @@ export class ChainReader implements Reader {
 
   blob(id: string) {
     return getBlob(id);
+  }
+
+  async adminCaps(owner: string) {
+    const first = async (type: string) => (await this.client.listOwnedObjects({ owner, type, limit: 1 })).objects[0]?.objectId ?? null;
+    const [pcrAdmin, adminCap] = await Promise.all([first(`${this.pkg}::enclave_app::PcrAdmin`), first(`${this.pkg}::config::AdminCap`)]);
+    return { pcrAdmin, adminCap };
   }
 
   async liveFeed(id: string): Promise<LiveFeed> {

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Status } from "@chek/core";
 import { reader } from "../lib/app.ts";
 import { ConnectButton } from "@mysten/dapp-kit-react/ui";
+import { useCurrentAccount } from "@mysten/dapp-kit-react";
 import { config, setDemo } from "../lib/config.ts";
 import { Dot, Logo } from "./ui.tsx";
 import { BookIcon, CodeIcon, GridIcon, ListIcon, PlusIcon, ReplyIcon, TicketIcon, UserIcon } from "./nav-icons.tsx";
@@ -71,6 +72,7 @@ const TITLES: [RegExp, string][] = [
   [/^\/create/, "New giveaway"],
   [/^\/mine/, "My giveaways"],
   [/^\/entries/, "My entries"],
+  [/^\/admin/, "Admin"],
   [/^\/g\/[^/]+\/post/, "Post and open"],
   [/^\/g\//, "Verify"],
 ];
@@ -86,6 +88,9 @@ export function AppLayout() {
   const title = TITLES.find(([re]) => re.test(pathname))?.[1] ?? "Chek";
   const list = useQuery({ queryKey: ["campaigns"], queryFn: () => reader.campaigns() });
   const openCount = list.data?.filter((c) => c.status === Status.OPEN).length;
+  const account = useCurrentAccount();
+  const caps = useQuery({ queryKey: ["admin-caps", account?.address], enabled: !!account && !config.demo, queryFn: () => reader.adminCaps(account!.address) });
+  const isAdmin = !!(caps.data?.pcrAdmin || caps.data?.adminCap);
 
   return (
     <div className={`app${open ? " nav-open" : ""}`}>
@@ -101,6 +106,12 @@ export function AppLayout() {
           <NavLink to="/giveaways?f=open" className={() => (pathname === "/giveaways" && new URLSearchParams(search).get("f") === "open" ? "active" : "")}><ReplyIcon />Enter a giveaway</NavLink>
           <span className="mono-label">Organizer</span>
           <NavLink to="/mine"><UserIcon />My giveaways</NavLink>
+          {isAdmin && (
+            <>
+              <span className="mono-label">Owner</span>
+              <NavLink to="/admin"><CodeIcon />Admin</NavLink>
+            </>
+          )}
           <span className="mono-label">Resources</span>
           <a href="https://github.com/linoxbt/chek/blob/main/docs/web.md"><BookIcon />How Verify works</a>
           <a href="https://github.com/linoxbt/chek"><CodeIcon />Source</a>

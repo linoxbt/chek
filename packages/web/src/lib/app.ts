@@ -22,7 +22,10 @@ export const dAppKit = createDAppKit({
             // Loaded only when Google sign-in is configured, so other builds don't carry Enoki.
             async initialize(args: Parameters<ReturnType<typeof import("@mysten/enoki").enokiWalletsInitializer>["initialize"]>[0]) {
               const { enokiWalletsInitializer } = await import("@mysten/enoki");
-              return enokiWalletsInitializer({ apiKey: config.enokiApiKey, providers: { google: { clientId: config.googleClientId } } }).initialize(args);
+              // Enoki redirects to the current page by default, but Google only accepts pre-registered redirect
+              // URIs, so pin it to the site root: register exactly `${origin}/` in the Google OAuth client.
+              const redirectUrl = `${window.location.origin}/`;
+              return enokiWalletsInitializer({ apiKey: config.enokiApiKey, providers: { google: { clientId: config.googleClientId, redirectUrl } } }).initialize(args);
             },
           },
         ],

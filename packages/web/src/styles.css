@@ -535,3 +535,13 @@ select:focus { outline: none; border-color: var(--coral); }
 .how-picked { margin: 12px 0; }
 .how-picked .mini-steps li div { gap: 3px; }
 .create .how-picked { margin: 0 0 12px; }
+
+/* admin */
+.admin .card { margin-bottom: 12px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 0; font-size: 0.88rem; }
+.kv dt { color: var(--faint); font: 500 0.68rem/1.9 var(--mono); text-transform: uppercase; letter-spacing: 0.12em; }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.admin-step { display: grid; gap: 12px; }
+.admin-step .btn { justify-self: start; }
+.admin code { font: 0.8rem var(--mono); color: var(--coral); }
+@media (max-width: 560px) { .kv { grid-template-columns: 1fr; gap: 2px; } .kv dd { margin-bottom: 8px; } }

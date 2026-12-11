@@ -7,9 +7,13 @@
 //!
 //! Nothing here logs or returns post text (MD10): only status codes, IDs and counts.
 
+use super::snapshot::{verify_hmac, AUTH_HEADER};
 use crate::common::{to_signed_response, IntentMessage, ProcessedDataResponse};
 use crate::{AppState, EnclaveError};
+use axum::body::Bytes;
 use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -128,9 +132,37 @@ async fn get_json(
     Ok((status, body))
 }
 
+/// `POST /spike`: the Phase 2 go/no-go probe. It spends X and Anthropic credit, so like `/snapshot` it
+/// needs the HMAC of the body under ENCLAVE_HMAC_KEY in `x-chek-auth` (deploy/spike.sh signs it).
 pub async fn spike(
     State(state): State<Arc<AppState>>,
-    Json(request): Json<SpikeRequest>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let auth = headers
+        .get(AUTH_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !verify_hmac(state.secrets.enclave_hmac_key.as_bytes(), &body, auth) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "missing or wrong x-chek-auth" })),
+        )
+            .into_response();
+    }
+    let request: SpikeRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return EnclaveError::GenericError(format!("request: {e}")).into_response(),
+    };
+    match run_spike(state, request).await {
+        Ok(r) => r.into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn run_spike(
+    state: Arc<AppState>,
+    request: SpikeRequest,
 ) -> Result<Json<SpikeResponse>, EnclaveError> {
     let post_id = parse_post_id(&request.post_id)?;
     let client = reqwest::Client::builder()

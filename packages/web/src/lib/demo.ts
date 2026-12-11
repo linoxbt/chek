@@ -96,6 +96,7 @@ export class DemoReader implements Reader {
       payouts: settled.winners.map((i, rank) => ({ rank, to: doc.entrants[i]!.address, amount: "150000000000", objectId: null, digest: `DemoPay${rank}` })),
     };
   }
+  adminCaps = async () => ({ pcrAdmin: null, adminCap: null });
   async liveFeed(id: string): Promise<LiveFeed> {
     if (id !== open.id) return { state: "unavailable", reason: "The live feed is for open giveaways." };
     const shown = Math.min(SCRIPT.length, 3 + Math.floor((Date.now() - T0) / EVERY_MS));
