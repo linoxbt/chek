@@ -4,6 +4,10 @@ import { fromHex, toHex } from "./hash.ts";
 export const PRIZE_COIN = 0;
 export const PRIZE_OBJECTS = 1;
 
+/** Where entries come from: replies to an X post (via the enclave) or transactions in the Chek app. */
+export const SOURCE_X = 0;
+export const SOURCE_ONCHAIN = 1;
+
 const Address = bcs.fixedArray(32, bcs.u8()).transform({
   input: (hex: string) => Array.from(fromHex(hex.replace(/^0x/, "").padStart(64, "0"))),
   output: (bytes: number[]) => `0x${toHex(Uint8Array.from(bytes))}`,
@@ -24,6 +28,16 @@ const SnapshotRef = bcs.struct("SnapshotRef", {
   linked: bcs.bool(),
   post_author_id: bcs.u64(),
   request_counter: bcs.u64(),
+});
+
+const Table = bcs.struct("Table", { id: Address, size: bcs.u64() });
+
+const RequirementsBcs = bcs.struct("Requirements", {
+  deposit_mist: bcs.u64(),
+  object_types: bcs.vector(TypeName),
+  coin_type: bcs.option(TypeName),
+  coin_min: bcs.u64(),
+  allowlist_root: bcs.option(Bytes),
 });
 
 /** BCS layout of `chek::campaign::Campaign<C>`, field for field (move/chek/sources/campaign.move). */
@@ -53,7 +67,28 @@ export const CampaignBcs = bcs.struct("Campaign", {
   snapshot: bcs.option(SnapshotRef),
   winners: bcs.vector(bcs.u32()),
   paid: bcs.vector(bcs.bool()),
+  source: bcs.u8(),
+  reqs: RequirementsBcs,
+  entry_list: bcs.vector(Address),
+  entered: Table,
+  used_objects: Table,
+  deposits: bcs.struct("Balance", { value: bcs.u64() }),
+  deposits_refunded: bcs.u32(),
+  answers: Table,
 });
+
+/** What an on-chain entrant must show (`chek::campaign::Requirements`). */
+export interface Requirements {
+  /** Refundable SUI deposit per entrant, in MIST (0 = none). */
+  depositMist: bigint;
+  /** Object types the entrant must own, fully qualified (an NFT collection, a SuiNS registration…). */
+  objectTypes: string[];
+  /** Coin the entrant must hold at least `coinMin` of. */
+  coinType: string | null;
+  coinMin: bigint;
+  /** Merkle root (hex) of the allowed addresses. */
+  allowlistRoot: string | null;
+}
 
 /** `enclave::enclave::Enclave<T>` */
 export const EnclaveBcs = bcs.struct("Enclave", {
@@ -104,6 +139,15 @@ export interface Campaign {
   };
   winners: number[];
   paid: boolean[];
+  /** SOURCE_X or SOURCE_ONCHAIN. */
+  source: number;
+  reqs: Requirements;
+  /** On-chain entrants in entry order; a Random Draw's winner indices point into this list. */
+  entries: string[];
+  depositsHeld: bigint;
+  depositsRefunded: number;
+  /** Object ID of the Table holding Judged Draw answers by entry index. */
+  answersTableId: string;
 }
 
 const dec = new TextDecoder();
@@ -161,5 +205,24 @@ export function parseCampaign(objectType: string, content: Uint8Array): Campaign
       : null,
     winners: c.winners,
     paid: c.paid,
+    source: c.source,
+    reqs: {
+      depositMist: BigInt(c.reqs.deposit_mist),
+      objectTypes: c.reqs.object_types.map((t) => qualifyType(t.name)),
+      coinType: c.reqs.coin_type ? qualifyType(c.reqs.coin_type.name) : null,
+      coinMin: BigInt(c.reqs.coin_min),
+      allowlistRoot: c.reqs.allowlist_root ? toHex(Uint8Array.from(c.reqs.allowlist_root)) : null,
+    },
+    entries: c.entry_list,
+    depositsHeld: BigInt(c.deposits.value),
+    depositsRefunded: c.deposits_refunded,
+    answersTableId: c.answers.id,
   };
+}
+
+/** Who won rank `rank` of an on-chain Random Draw (winner indices point into the entry list). */
+export function onchainWinner(c: Campaign, rank: number): string | null {
+  if (c.source !== SOURCE_ONCHAIN || c.snapshot) return null;
+  const i = c.winners[rank];
+  return i === undefined ? null : (c.entries[i] ?? null);
 }

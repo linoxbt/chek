@@ -28,6 +28,13 @@ const RULE_KEYS: [&str; 12] = [
     "rubric",
 ];
 
+/// Where entries come from: replies to an X post, or transactions on the giveaway object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    X,
+    Sui,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Draw,
@@ -42,6 +49,7 @@ pub struct Rubric {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rules {
+    pub platform: Platform,
     pub mode: Mode,
     pub direct_replies_only: bool,
     pub min_account_age_days: u32,
@@ -127,9 +135,14 @@ pub fn validate_rules(value: &Value) -> Result<Rules, Vec<String>> {
     if r["v"].as_number().and_then(|n| n.as_u64()) != Some(1) || !r["v"].is_u64() {
         errors.push("v: must be 1".into());
     }
-    if r["platform"].as_str() != Some("x") {
-        errors.push("platform: must be \"x\"".into());
-    }
+    let platform = match r["platform"].as_str() {
+        Some("x") => Some(Platform::X),
+        Some("sui") => Some(Platform::Sui),
+        _ => {
+            errors.push("platform: must be \"x\" or \"sui\"".into());
+            None
+        }
+    };
     let mode = match r["mode"].as_str() {
         Some("draw") => Some(Mode::Draw),
         Some("judged") => Some(Mode::Judged),
@@ -138,7 +151,11 @@ pub fn validate_rules(value: &Value) -> Result<Rules, Vec<String>> {
             None
         }
     };
-    if r["entry"].as_str() != Some("reply") {
+    if platform == Some(Platform::Sui) {
+        if r["entry"].as_str() != Some("transaction") {
+            errors.push("entry: must be \"transaction\" when platform is sui".into());
+        }
+    } else if r["entry"].as_str() != Some("reply") {
         errors.push("entry: must be \"reply\"".into());
     }
     let direct_replies_only = r["direct_replies_only"].as_bool();
@@ -208,6 +225,20 @@ pub fn validate_rules(value: &Value) -> Result<Rules, Vec<String>> {
         errors.push("exclude_post_author: must be true".into());
     }
 
+    if platform == Some(Platform::Sui) {
+        let empty = |k: &str| r[k].as_array().is_some_and(|a| a.is_empty());
+        let zero = |k: &str| r[k].is_u64() && r[k].as_u64() == Some(0);
+        let x_only = r["direct_replies_only"].as_bool() != Some(false)
+            || !zero("min_account_age_days")
+            || !zero("min_followers")
+            || !empty("required_text")
+            || r["require_media"].as_bool() != Some(false)
+            || !empty("exclude_author_ids");
+        if x_only {
+            errors.push("platform sui: X-only fields must be off (false, 0 or empty)".into());
+        }
+    }
+
     let rubric = match &r["rubric"] {
         Value::Null => {
             if mode == Some(Mode::Judged) {
@@ -226,6 +257,7 @@ pub fn validate_rules(value: &Value) -> Result<Rules, Vec<String>> {
         return Err(errors);
     }
     Ok(Rules {
+        platform: platform.expect("checked above"),
         mode: mode.expect("checked above"),
         direct_replies_only: direct_replies_only.expect("checked above"),
         min_account_age_days: min_age.expect("checked above") as u32,

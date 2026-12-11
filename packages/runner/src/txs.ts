@@ -1,7 +1,7 @@
 import { Transaction } from "@mysten/sui/transactions";
 import { fromHex, MerkleTree, type SnapshotDocument, type SnapshotPayload } from "@chek/core";
 import type { Campaign } from "@chek/core";
-import { BATCH } from "./plan.ts";
+import { BATCH, DEPOSIT_BATCH } from "./plan.ts";
 
 export const CLOCK = "0x6";
 export const RANDOM = "0x8";
@@ -68,6 +68,48 @@ export function expireTx(ids: Ids, c: Campaign): Transaction {
 export function drawTx(ids: Ids, c: Campaign): Transaction {
   const tx = new Transaction();
   tx.moveCall({ target: target(ids, "campaign", "draw"), typeArguments: [c.coinType], arguments: [tx.object(c.id), tx.object(RANDOM)] });
+  return tx;
+}
+
+/** Random Draw over on-chain entries (private entry, like `draw`). */
+export function drawEntriesTx(ids: Ids, c: Campaign): Transaction {
+  const tx = new Transaction();
+  tx.moveCall({
+    target: target(ids, "campaign", "draw_entries"),
+    typeArguments: [c.coinType],
+    arguments: [tx.object(c.id), tx.object(RANDOM), tx.object(CLOCK)],
+  });
+  return tx;
+}
+
+/** Pays `ranks` of an on-chain Random Draw: winners are read from the entry list, no proofs. */
+export function distributeEntriesTx(ids: Ids, c: Campaign, ranks: number[]): Transaction {
+  const tx = new Transaction();
+  for (const rank of ranks) {
+    if (c.prizeType) {
+      tx.moveCall({
+        target: target(ids, "campaign", "distribute_entry_object"),
+        typeArguments: [c.coinType, c.prizeType],
+        arguments: [tx.object(c.id), tx.pure.u16(rank)],
+      });
+    } else {
+      tx.moveCall({
+        target: target(ids, "campaign", "distribute_entry_coin"),
+        typeArguments: [c.coinType],
+        arguments: [tx.object(c.id), tx.pure.u16(rank)],
+      });
+    }
+  }
+  return tx;
+}
+
+export function refundDepositsTx(ids: Ids, c: Campaign): Transaction {
+  const tx = new Transaction();
+  tx.moveCall({
+    target: target(ids, "campaign", "refund_deposits"),
+    typeArguments: [c.coinType],
+    arguments: [tx.object(c.id), tx.pure.u32(DEPOSIT_BATCH), tx.object(CLOCK)],
+  });
   return tx;
 }
 

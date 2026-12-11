@@ -10,7 +10,7 @@ import { PRIZE_OBJECTS, Status, type Campaign } from "@chek/core";
 import { plan, type Action } from "./plan.ts";
 import { EnclaveError, TxFailed, type Alerts, type BlobStore, type Chain, type Enclave, type SnapshotRequest } from "./ports.ts";
 import type { RunnerState, StateStore } from "./state.ts";
-import { commitTx, distributeTx, drawTx, expireTx, reclaimTx, refundObjectsTx, type Ids } from "./txs.ts";
+import { commitTx, distributeEntriesTx, distributeTx, drawEntriesTx, drawTx, expireTx, reclaimTx, refundDepositsTx, refundObjectsTx, type Ids } from "./txs.ts";
 
 /** Retry delays: 1 s doubling, capped at 10 min (accepted spec change to section 7). */
 export const BACKOFF_BASE_MS = 1000;
@@ -123,8 +123,13 @@ export class Runner {
         return this.chain.execute(expireTx(ids, c));
       case "draw":
         return this.chain.execute(drawTx(ids, c));
+      case "draw_entries":
+        return this.chain.execute(drawEntriesTx(ids, c));
       case "distribute":
+        if (!c.snapshot) return this.chain.execute(distributeEntriesTx(ids, c, action.ranks));
         return this.chain.execute(distributeTx(ids, c, await this.document(c), action.ranks));
+      case "refund_deposits":
+        return this.chain.execute(refundDepositsTx(ids, c));
       case "reclaim":
         return this.chain.execute(reclaimTx(ids, c));
       case "refund_objects":

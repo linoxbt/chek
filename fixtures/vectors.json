@@ -150,6 +150,18 @@
       "hash": "a6f2c0cd8c9429966b8464e03e4936d1e7ee5acc74ca53e0be27a310e06d875a"
     },
     {
+      "name": "sui draw",
+      "text": "{\"direct_replies_only\":false,\"entry\":\"transaction\",\"exclude_author_ids\":[],\"exclude_post_author\":true,\"min_account_age_days\":0,\"min_followers\":0,\"mode\":\"draw\",\"platform\":\"sui\",\"require_media\":false,\"required_text\":[],\"rubric\":null,\"v\":1}",
+      "valid": true,
+      "hash": "b76082abf546b61fede866c0c88e4786002cc29b55b83c713257c54ec00e049f"
+    },
+    {
+      "name": "sui judged",
+      "text": "{\"direct_replies_only\":false,\"entry\":\"transaction\",\"exclude_author_ids\":[],\"exclude_post_author\":true,\"min_account_age_days\":0,\"min_followers\":0,\"mode\":\"judged\",\"platform\":\"sui\",\"require_media\":false,\"required_text\":[],\"rubric\":{\"model\":\"claude-sonnet-5-5\",\"prompt\":\"Pass if the image shows a hand-drawn yeti. Fail otherwise.\"},\"v\":1}",
+      "valid": true,
+      "hash": "1ca9c68a50734aece39b1b16eb6db39b2bee0717134487068a9fcbb270875928"
+    },
+    {
       "name": "whitespace",
       "text": "{\n  \"v\": 1,\n  \"platform\": \"x\",\n  \"mode\": \"draw\",\n  \"entry\": \"reply\",\n  \"direct_replies_only\": false,\n  \"min_account_age_days\": 30,\n  \"min_followers\": 10,\n  \"required_text\": [\n    \"#MysticYeti\"\n  ],\n  \"require_media\": false,\n  \"exclude_author_ids\": [\n    \"1490000000000000000\",\n    \"44196397\"\n  ],\n  \"exclude_post_author\": true,\n  \"rubric\": null\n}",
       "valid": false,
@@ -332,6 +344,54 @@
     {
       "name": "direct_replies_only as number",
       "text": "{\"direct_replies_only\":0,\"entry\":\"reply\",\"exclude_author_ids\":[\"1490000000000000000\",\"44196397\"],\"exclude_post_author\":true,\"min_account_age_days\":30,\"min_followers\":10,\"mode\":\"draw\",\"platform\":\"x\",\"require_media\":false,\"required_text\":[\"#MysticYeti\"],\"rubric\":null,\"v\":1}",
+      "valid": false,
+      "hash": null
+    },
+    {
+      "name": "sui with reply entry",
+      "text": "{\"direct_replies_only\":false,\"entry\":\"reply\",\"exclude_author_ids\":[],\"exclude_post_author\":true,\"min_account_age_days\":0,\"min_followers\":0,\"mode\":\"draw\",\"platform\":\"sui\",\"require_media\":false,\"required_text\":[],\"rubric\":null,\"v\":1}",
+      "valid": false,
+      "hash": null
+    },
+    {
+      "name": "x with transaction entry",
+      "text": "{\"direct_replies_only\":false,\"entry\":\"transaction\",\"exclude_author_ids\":[\"1490000000000000000\",\"44196397\"],\"exclude_post_author\":true,\"min_account_age_days\":30,\"min_followers\":10,\"mode\":\"draw\",\"platform\":\"x\",\"require_media\":false,\"required_text\":[\"#MysticYeti\"],\"rubric\":null,\"v\":1}",
+      "valid": false,
+      "hash": null
+    },
+    {
+      "name": "sui with follower minimum",
+      "text": "{\"direct_replies_only\":false,\"entry\":\"transaction\",\"exclude_author_ids\":[],\"exclude_post_author\":true,\"min_account_age_days\":0,\"min_followers\":10,\"mode\":\"draw\",\"platform\":\"sui\",\"require_media\":false,\"required_text\":[],\"rubric\":null,\"v\":1}",
+      "valid": false,
+      "hash": null
+    },
+    {
+      "name": "sui with required text",
+      "text": "{\"direct_replies_only\":false,\"entry\":\"transaction\",\"exclude_author_ids\":[],\"exclude_post_author\":true,\"min_account_age_days\":0,\"min_followers\":0,\"mode\":\"draw\",\"platform\":\"sui\",\"require_media\":false,\"required_text\":[\"gm\"],\"rubric\":null,\"v\":1}",
+      "valid": false,
+      "hash": null
+    },
+    {
+      "name": "sui with media",
+      "text": "{\"direct_replies_only\":false,\"entry\":\"transaction\",\"exclude_author_ids\":[],\"exclude_post_author\":true,\"min_account_age_days\":0,\"min_followers\":0,\"mode\":\"draw\",\"platform\":\"sui\",\"require_media\":true,\"required_text\":[],\"rubric\":null,\"v\":1}",
+      "valid": false,
+      "hash": null
+    },
+    {
+      "name": "sui with excluded author",
+      "text": "{\"direct_replies_only\":false,\"entry\":\"transaction\",\"exclude_author_ids\":[\"1\"],\"exclude_post_author\":true,\"min_account_age_days\":0,\"min_followers\":0,\"mode\":\"draw\",\"platform\":\"sui\",\"require_media\":false,\"required_text\":[],\"rubric\":null,\"v\":1}",
+      "valid": false,
+      "hash": null
+    },
+    {
+      "name": "sui with direct replies",
+      "text": "{\"direct_replies_only\":true,\"entry\":\"transaction\",\"exclude_author_ids\":[],\"exclude_post_author\":true,\"min_account_age_days\":0,\"min_followers\":0,\"mode\":\"draw\",\"platform\":\"sui\",\"require_media\":false,\"required_text\":[],\"rubric\":null,\"v\":1}",
+      "valid": false,
+      "hash": null
+    },
+    {
+      "name": "sui with account age",
+      "text": "{\"direct_replies_only\":false,\"entry\":\"transaction\",\"exclude_author_ids\":[],\"exclude_post_author\":true,\"min_account_age_days\":1,\"min_followers\":0,\"mode\":\"draw\",\"platform\":\"sui\",\"require_media\":false,\"required_text\":[],\"rubric\":null,\"v\":1}",
       "valid": false,
       "hash": null
     }

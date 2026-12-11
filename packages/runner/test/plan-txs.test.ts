@@ -1,9 +1,9 @@
 import { bcs } from "@mysten/bcs";
 import { describe, expect, it } from "vitest";
 import { blake2b256, fromHex, toHex, verifyProof, type SnapshotDocument } from "@chek/core";
-import { CampaignBcs, coinTypeOf, parseCampaign, PRIZE_OBJECTS, qualifyType, Status } from "@chek/core";
+import { CampaignBcs, coinTypeOf, parseCampaign, PRIZE_OBJECTS, qualifyType, SOURCE_ONCHAIN, Status } from "@chek/core";
 import { plan } from "../src/plan.ts";
-import { commitTx, distributeTx, drawTx, refundObjectsTx } from "../src/txs.ts";
+import { commitTx, distributeEntriesTx, distributeTx, drawEntriesTx, drawTx, refundDepositsTx, refundObjectsTx } from "../src/txs.ts";
 import { calls, campaign, ENCLAVE, fixture, PKG } from "./world.ts";
 
 const ids = { packageId: PKG, enclaveId: ENCLAVE };
@@ -21,6 +21,12 @@ describe("campaign decoding", () => {
       snapshot: { enclave_id: ENCLAVE, fetched_at: 9, n: 2, replies_seen: 5, root: Array(32).fill(1), snapshot_hash: Array(32).fill(2),
         blob_id: Array.from(new TextEncoder().encode("snap")), linked: true, post_author_id: 10, request_counter: 3 },
       winners: [1, 0], paid: [true, false],
+      source: 1,
+      reqs: { deposit_mist: 100_000_000, object_types: [{ name: "c0de000000000000000000000000000000000000000000000000000000000000::pass::Pass" }],
+        coin_type: null, coin_min: 0, allowlist_root: Array(32).fill(7) },
+      entry_list: ["0x" + "01".repeat(32), "0x" + "02".repeat(32)],
+      entered: { id: "0x" + "e1".repeat(32), size: 2 }, used_objects: { id: "0x" + "e2".repeat(32), size: 2 },
+      deposits: { value: 200_000_000 }, deposits_refunded: 0, answers: { id: "0x" + "e3".repeat(32), size: 0 },
     }).toBytes();
     const c = parseCampaign(`${PKG}::campaign::Campaign<0x2::sui::SUI>`, bytes);
     expect(c.coinType).toBe("0x2::sui::SUI");
@@ -29,6 +35,56 @@ describe("campaign decoding", () => {
     expect([c.winners, c.paid, c.unusedPending]).toEqual([[1, 0], [true, false], true]);
     expect(coinTypeOf(`${PKG}::campaign::Campaign<${PKG}::lofi::LOFI>`)).toBe(`${PKG}::lofi::LOFI`);
     expect(qualifyType("0x2::sui::SUI")).toBe("0x2::sui::SUI");
+    expect(c.source).toBe(1);
+    expect(c.reqs.objectTypes).toEqual(["0xc0de000000000000000000000000000000000000000000000000000000000000::pass::Pass"]);
+    expect([c.reqs.depositMist, c.reqs.allowlistRoot, c.depositsHeld]).toEqual([100_000_000n, "07".repeat(32), 200_000_000n]);
+    expect(c.entries).toEqual(["0x" + "01".repeat(32), "0x" + "02".repeat(32)]);
+    expect(c.answersTableId).toBe("0x" + "e3".repeat(32));
+  });
+});
+
+describe("plan: on-chain entries", () => {
+  const onchain = (over: Parameters<typeof campaign>[0] = {}) =>
+    campaign({ source: SOURCE_ONCHAIN, mode: 0, entries: ["0x" + "01".repeat(32), "0x" + "02".repeat(32)], ...over });
+  const deposit = { reqs: { depositMist: 1000n, objectTypes: [], coinType: null, coinMin: 0n, allowlistRoot: null } };
+
+  it("waits while open, then draws from the entry list without the enclave", () => {
+    expect(plan(onchain({ status: Status.OPEN }), CLOSE, false, false).kind).toBe("wait");
+    expect(plan(onchain({ status: Status.OPEN }), CLOSE + 1, false, false).kind).toBe("draw_entries");
+    // Never expires back to the organizer, however late.
+    expect(plan(onchain({ status: Status.OPEN }), CLOSE + 100 * 3600_000, false, false).kind).toBe("draw_entries");
+  });
+
+  it("a Judged Draw still goes through the enclave snapshot", () => {
+    expect(plan(onchain({ status: Status.OPEN, mode: 1 }), CLOSE + 60_000, false, false).kind).toBe("snapshot");
+  });
+
+  it("pays winners, then returns deposits, then is done", () => {
+    expect(plan(onchain({ status: Status.DRAWN, winners: [1], paid: [false], ...deposit }), CLOSE + 1, false, false)).toEqual({ kind: "distribute", ranks: [0] });
+    expect(plan(onchain({ status: Status.DRAWN, winners: [1], paid: [true], ...deposit }), CLOSE + 1, false, false).kind).toBe("refund_deposits");
+    expect(plan(onchain({ status: Status.SETTLED, ...deposit }), CLOSE + 1, false, false).kind).toBe("refund_deposits");
+    expect(plan(onchain({ status: Status.SETTLED, depositsRefunded: 2, ...deposit }), CLOSE + 1, false, false).kind).toBe("done");
+    expect(plan(onchain({ status: Status.SETTLED }), CLOSE + 1, false, false).kind).toBe("done");
+  });
+
+  it("refunds object prizes when nobody entered", () => {
+    expect(plan(onchain({ status: Status.SETTLED, prizeKind: PRIZE_OBJECTS, entries: [] }), CLOSE + 1, false, true).kind).toBe("refund_objects");
+    expect(plan(onchain({ status: Status.SETTLED, prizeKind: PRIZE_OBJECTS }), CLOSE + 1, false, true).kind).toBe("done");
+  });
+
+  it("builds draw, proof-free payouts and deposit refunds", () => {
+    const c = onchain({ status: Status.DRAWN, winners: [1, 0], paid: [false, false] });
+    expect(calls(drawEntriesTx(ids, c)).map((x) => x.target)).toEqual([`${PKG}::campaign::draw_entries`]);
+    expect(calls(distributeEntriesTx(ids, c, [0, 1])).map((x) => x.target)).toEqual([
+      `${PKG}::campaign::distribute_entry_coin`,
+      `${PKG}::campaign::distribute_entry_coin`,
+    ]);
+    const objs = onchain({ prizeKind: PRIZE_OBJECTS, prizeType: `${PKG}::yeti::Yeti` });
+    expect(calls(distributeEntriesTx(ids, objs, [0]))[0]).toEqual({
+      target: `${PKG}::campaign::distribute_entry_object`,
+      typeArguments: ["0x2::sui::SUI", `${PKG}::yeti::Yeti`],
+    });
+    expect(calls(refundDepositsTx(ids, c)).map((x) => x.target)).toEqual([`${PKG}::campaign::refund_deposits`]);
   });
 });
 

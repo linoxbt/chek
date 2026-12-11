@@ -9,9 +9,12 @@ import { canonicalize, CanonicalError } from "./canonical.ts";
  */
 export interface RulesV1 {
   v: 1;
-  platform: "x";
+  /** "x": entries are replies to an X post. "sui": entries are transactions in the Chek app, and the
+   * X-only fields below must be off (who may enter is set on the giveaway object itself). */
+  platform: "x" | "sui";
   mode: "draw" | "judged";
-  entry: "reply";
+  /** "reply" for platform x, "transaction" for platform sui. */
+  entry: "reply" | "transaction";
   direct_replies_only: boolean;
   min_account_age_days: number;
   min_followers: number;
@@ -26,6 +29,8 @@ export interface Rubric {
   prompt: string;
   model: string;
 }
+
+export const isOnchainRules = (r: RulesV1) => r.platform === "sui";
 
 export const RULES_LIMITS = {
   MAX_ACCOUNT_AGE_DAYS: 3650,
@@ -87,9 +92,11 @@ export function validateRules(value: unknown): RulesResult {
 
   const r = value;
   if (r.v !== 1) errors.push("v: must be 1");
-  if (r.platform !== "x") errors.push('platform: must be "x"');
+  if (r.platform !== "x" && r.platform !== "sui") errors.push('platform: must be "x" or "sui"');
   if (r.mode !== "draw" && r.mode !== "judged") errors.push('mode: must be "draw" or "judged"');
-  if (r.entry !== "reply") errors.push('entry: must be "reply"');
+  if (r.platform === "sui" ? r.entry !== "transaction" : r.entry !== "reply") {
+    errors.push(r.platform === "sui" ? 'entry: must be "transaction" when platform is sui' : 'entry: must be "reply"');
+  }
   if (typeof r.direct_replies_only !== "boolean") errors.push("direct_replies_only: must be a boolean");
   if (!intInRange(r.min_account_age_days, 0, RULES_LIMITS.MAX_ACCOUNT_AGE_DAYS)) {
     errors.push(`min_account_age_days: integer 0..${RULES_LIMITS.MAX_ACCOUNT_AGE_DAYS}`);
@@ -132,6 +139,19 @@ export function validateRules(value: unknown): RulesResult {
   }
 
   if (r.exclude_post_author !== true) errors.push("exclude_post_author: must be true");
+
+  if (r.platform === "sui") {
+    const xOnly =
+      r.direct_replies_only !== false ||
+      r.min_account_age_days !== 0 ||
+      r.min_followers !== 0 ||
+      !Array.isArray(r.required_text) ||
+      r.required_text.length !== 0 ||
+      r.require_media !== false ||
+      !Array.isArray(r.exclude_author_ids) ||
+      r.exclude_author_ids.length !== 0;
+    if (xOnly) errors.push("platform sui: X-only fields must be off (false, 0 or empty)");
+  }
 
   if (r.rubric === null) {
     if (r.mode === "judged") errors.push("rubric: required when mode is judged");

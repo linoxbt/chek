@@ -52,6 +52,12 @@ const settled: Campaign = {
   },
   winners: [1, 0],
   paid: [true, true],
+  source: 0,
+  reqs: { depositMist: 0n, objectTypes: [], coinType: null, coinMin: 0n, allowlistRoot: null },
+  entries: [],
+  depositsHeld: 0n,
+  depositsRefunded: 0,
+  answersTableId: "0x" + "00".repeat(32),
 };
 
 const open: Campaign = { ...settled, id: "0x" + "be".repeat(32), status: Status.OPEN, createdAt: Date.now() - 22 * 3600_000, openedAt: Date.now() - 21 * 3600_000, closesAt: Date.now() + 3 * 3600_000, snapshot: null, winners: [], paid: [], pool: 300_000_000_000n };

@@ -45,6 +45,12 @@ export function campaign(over: Partial<Campaign> = {}): Campaign {
     snapshot: null,
     winners: [],
     paid: [],
+    source: 0,
+    reqs: { depositMist: 0n, objectTypes: [], coinType: null, coinMin: 0n, allowlistRoot: null },
+    entries: [],
+    depositsHeld: 0n,
+    depositsRefunded: 0,
+    answersTableId: "0x" + "00".repeat(32),
     ...over,
   };
 }

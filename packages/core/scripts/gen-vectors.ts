@@ -88,6 +88,18 @@ const baseJudged: RulesV1 = {
   rubric: { prompt: "Pass if the image shows a hand-drawn yeti. Fail otherwise.", model: "claude-sonnet-5-5" },
 };
 
+const suiDraw: RulesV1 = {
+  ...baseDraw,
+  platform: "sui",
+  entry: "transaction",
+  direct_replies_only: false,
+  min_account_age_days: 0,
+  min_followers: 0,
+  required_text: [],
+  require_media: false,
+  exclude_author_ids: [],
+};
+
 const c = (v: unknown) => canonicalize(v);
 const mut = (patch: Record<string, unknown>) => c({ ...baseDraw, ...patch });
 const drop = (key: string) => {
@@ -114,6 +126,8 @@ const validRules: { name: string; rules: RulesV1 }[] = [
   // U+0085 (NEL) is whitespace in Rust but not in JavaScript's trim(): it must count as text.
   { name: "draw, NEL is not blank", rules: { ...baseDraw, required_text: ["\u0085"] } },
   { name: "draw, no filters", rules: { ...baseDraw, min_account_age_days: 0, min_followers: 0, required_text: [], exclude_author_ids: [] } },
+  { name: "sui draw", rules: suiDraw },
+  { name: "sui judged", rules: { ...suiDraw, mode: "judged", rubric: baseJudged.rubric } },
 ];
 
 const invalidRules: { name: string; text: string }[] = [
@@ -149,6 +163,14 @@ const invalidRules: { name: string; text: string }[] = [
   { name: "51 author ids", text: mut({ exclude_author_ids: Array.from({ length: 51 }, (_, k) => String(k + 1)) }) },
   { name: "exclude_post_author false", text: mut({ exclude_post_author: false }) },
   { name: "direct_replies_only as number", text: mut({ direct_replies_only: 0 }) },
+  { name: "sui with reply entry", text: c({ ...suiDraw, entry: "reply" }) },
+  { name: "x with transaction entry", text: mut({ entry: "transaction" }) },
+  { name: "sui with follower minimum", text: c({ ...suiDraw, min_followers: 10 }) },
+  { name: "sui with required text", text: c({ ...suiDraw, required_text: ["gm"] }) },
+  { name: "sui with media", text: c({ ...suiDraw, require_media: true }) },
+  { name: "sui with excluded author", text: c({ ...suiDraw, exclude_author_ids: ["1"] }) },
+  { name: "sui with direct replies", text: c({ ...suiDraw, direct_replies_only: true }) },
+  { name: "sui with account age", text: c({ ...suiDraw, min_account_age_days: 1 }) },
 ];
 
 // Test-only enclave key: the same seed as Nautilus's own enclave.move test (0x07 repeated 32 times).
