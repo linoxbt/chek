@@ -193,6 +193,25 @@ export function Home() {
         </ol>
       </section>
 
+      <section className="wrap section" id="enter">
+        <div className="entrant-band card">
+          <div>
+            <Tag>For entrants</Tag>
+            <h2>Entering takes one reply.</h2>
+            <p className="lede">No sign-up, no wallet signature, no fee. Reply to the post with your Sui address or SuiNS name and follow the rules. If you win, the prize lands in your wallet by itself.</p>
+            <div className="actions">
+              <Link className="btn coral" to="/giveaways?f=open">Find a giveaway to enter <span aria-hidden>→</span></Link>
+              <Link className="btn dark" to="/entries">Check my entries</Link>
+            </div>
+          </div>
+          <ol className="entrant-steps">
+            <li><span className="step-num mono small-num">01</span><div><strong>Open a giveaway</strong><span className="dim small">See the prize, the rules and the time left.</span></div></li>
+            <li><span className="step-num mono small-num">02</span><div><strong>Reply on X</strong><span className="dim small">Chek writes the reply for you, address and required words included.</span></div></li>
+            <li><span className="step-num mono small-num">03</span><div><strong>Check your result</strong><span className="dim small">After the draw, see whether you were counted, if you won, and the payout transaction.</span></div></li>
+          </ol>
+        </div>
+      </section>
+
       {proof.data && (
         <section className="wrap section">
           <div className="center-head">

@@ -18,11 +18,12 @@ wallet button, no footer. On phones the sidebar becomes a drawer.
 | --- | --- | --- |
 | `/` | landing | Hero, the four guarantees (driven by the latest verified draw), how it works, console preview, live board, FAQ |
 | `/app` | app | Overview: open giveaways, SUI locked, payouts, entrants verified, latest verified draw, recent giveaways |
-| `/giveaways` | app | All giveaways with Open / Drawing / Paid out / Refunded tabs |
+| `/giveaways` | app | All giveaways with Open / Drawing / Paid out / Refunded tabs; `?f=open` is “Enter a giveaway” |
 | `/create` | app | Rules form → canonical rules uploaded to Walrus → one transaction: `create`, `fund_coin` or `deposit_object` × k, `share`, cap to sender |
 | `/mine` | app | Giveaways whose `OrganizerCap` the connected wallet holds; drafts open on the post step |
+| `/entries` | app | My entries: search by wallet, address or @handle; wins with payout transactions, counted entries, giveaways still open |
 | `/g/:id/post` | app | Giveaway link and suggested post text, then paste the post link → `open` (or `cancel`) |
-| `/g/:id` | app | Verify page: plain-words result, console, winners, "Was I counted?", and every check |
+| `/g/:id` | app | Verify page. Open giveaways lead with “How to enter”: the rules as a checklist and a reply composer that writes a reply the enclave accepts (full 0x address or valid SuiNS name, plus any required words) and opens X with it. Then the console, winners, “Was I counted?” and every check |
 
 `/g/<id>` is the public link organizers post on X and the enclave checks for (MD9), so it must not move.
 

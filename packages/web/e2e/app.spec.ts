@@ -99,3 +99,62 @@ test("brand assets are served", async ({ request }) => {
     expect((await request.get(f)).status(), f).toBe(200);
   }
 });
+
+// ── Participant side ──
+const OPEN = "0x" + "be".repeat(32);
+
+test("open giveaway: rules checklist and a reply the enclave will accept", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(`/g/${OPEN}`);
+  const card = page.getByRole("region", { name: "How to enter" });
+  await expect(card).toBeVisible();
+  await expect(card.getByText("Include “#Yeti”")).toBeVisible();
+  await expect(card.getByText("Meet the judge's rubric")).toBeVisible();
+  const input = card.getByLabel("Your Sui address or SuiNS name");
+  await input.fill("0x2");
+  await expect(card.locator(".hint.bad")).toContainText("64 hex digits after 0x; this one has 1");
+  await expect(card.getByRole("button", { name: /Reply on X/ })).toBeDisabled();
+  await input.fill("Yeti.sui");
+  await expect(card.locator(".reply-preview")).toHaveText("yeti.sui #Yeti");
+  const href = await card.getByRole("link", { name: /Reply on X/ }).getAttribute("href");
+  expect(href).toContain("https://x.com/intent/post?in_reply_to=1994000000000000000");
+  expect(decodeURIComponent(href!)).toContain("yeti.sui #Yeti");
+  await noSidewaysScroll(page);
+  expect(errors).toEqual([]);
+});
+
+test("my entries: a winner sees the win and the payout", async ({ page }) => {
+  await page.goto("/entries");
+  await page.getByLabel("Your Sui address or X @handle").fill("@user23");
+  await page.getByRole("button", { name: "Search" }).click();
+  await expect(page).toHaveURL(/\/entries\?q=%40user23$/);
+  await expect(page.getByText("won #1")).toBeVisible();
+  await expect(page.getByText(/Paid 150 SUI to/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "tx ↗" })).toBeVisible();
+  await expect(page.getByText("Open now: enter with one reply")).toBeVisible();
+  await noSidewaysScroll(page);
+});
+
+test("my entries: someone with no entries gets pointed to open giveaways", async ({ page }) => {
+  await page.goto("/entries?q=@nobody_here");
+  await expect(page.getByText("No entries found yet")).toBeVisible();
+  await expect(page.getByRole("link", { name: /How to enter/ }).first()).toBeVisible();
+});
+
+test("enter a giveaway: the open filter and the participant nav", async ({ page, isMobile }) => {
+  await page.goto("/giveaways?f=open");
+  await expect(page.getByRole("heading", { name: "Enter a giveaway" })).toBeVisible();
+  await expect(page.locator("a.gt-row")).toHaveCount(1);
+  if (!isMobile) {
+    await expect(page.locator(".side-nav a.active")).toHaveText(/Enter a giveaway/);
+    await page.locator(".side-nav").getByRole("link", { name: /My entries/ }).click();
+    await expect(page).toHaveURL(/\/entries$/);
+  }
+});
+
+test("landing page invites entrants too", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Entering takes one reply." })).toBeVisible();
+  await page.getByRole("link", { name: /Find a giveaway to enter/ }).click();
+  await expect(page).toHaveURL(/\/giveaways\?f=open$/);
+});

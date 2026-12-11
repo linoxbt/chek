@@ -6,7 +6,7 @@ import { reader } from "../lib/app.ts";
 import { ConnectButton } from "@mysten/dapp-kit-react/ui";
 import { config, setDemo } from "../lib/config.ts";
 import { Dot, Logo } from "./ui.tsx";
-import { BookIcon, CodeIcon, GridIcon, ListIcon, PlusIcon, UserIcon } from "./nav-icons.tsx";
+import { BookIcon, CodeIcon, GridIcon, ListIcon, PlusIcon, ReplyIcon, TicketIcon, UserIcon } from "./nav-icons.tsx";
 
 /** Marketing site: header with section links, footer. Only the landing page uses it. */
 export function LandingLayout() {
@@ -19,7 +19,8 @@ export function LandingLayout() {
             <a href="#protocol">Protocol</a>
             <a href="#how">How it works</a>
             <a href="#faq">FAQ</a>
-            <Link to="/giveaways">Giveaways</Link>
+            <Link to="/giveaways?f=open">Enter</Link>
+            <Link to="/entries">My entries</Link>
           </nav>
           <div className="connect"><Link className="btn coral small" to="/app">Launch app <span aria-hidden>→</span></Link></div>
         </div>
@@ -69,13 +70,14 @@ const TITLES: [RegExp, string][] = [
   [/^\/giveaways/, "Giveaways"],
   [/^\/create/, "New giveaway"],
   [/^\/mine/, "My giveaways"],
+  [/^\/entries/, "My entries"],
   [/^\/g\/[^/]+\/post/, "Post and open"],
   [/^\/g\//, "Verify"],
 ];
 
 /** The app: sidebar + top bar console shell, no footer. */
 export function AppLayout() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const [open, setOpen] = useState(false);
   useEffect(() => {
     setOpen(false);
@@ -92,8 +94,11 @@ export function AppLayout() {
         <nav className="side-nav">
           <span className="mono-label">Workspace</span>
           <NavLink to="/app" end><GridIcon />Overview</NavLink>
-          <NavLink to="/giveaways"><ListIcon />Giveaways{openCount ? <span className="nav-badge" title={`${openCount} open`}>{openCount}</span> : null}</NavLink>
+          <NavLink to="/giveaways" className={({ isActive }) => (isActive && new URLSearchParams(search).get("f") !== "open" ? "active" : "")}><ListIcon />Giveaways{openCount ? <span className="nav-badge" title={`${openCount} open`}>{openCount}</span> : null}</NavLink>
           <NavLink to="/create"><PlusIcon />New giveaway</NavLink>
+          <span className="mono-label">Participant</span>
+          <NavLink to="/entries"><TicketIcon />My entries</NavLink>
+          <NavLink to="/giveaways?f=open" className={() => (pathname === "/giveaways" && new URLSearchParams(search).get("f") === "open" ? "active" : "")}><ReplyIcon />Enter a giveaway</NavLink>
           <span className="mono-label">Organizer</span>
           <NavLink to="/mine"><UserIcon />My giveaways</NavLink>
           <span className="mono-label">Resources</span>

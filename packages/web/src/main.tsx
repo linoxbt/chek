@@ -12,6 +12,7 @@ const Home = lazy(() => import("./pages/Home.tsx").then((m) => ({ default: m.Hom
 const Create = lazy(() => import("./pages/Create.tsx").then((m) => ({ default: m.Create })));
 const Post = lazy(() => import("./pages/Post.tsx").then((m) => ({ default: m.Post })));
 const Verify = lazy(() => import("./pages/Verify.tsx").then((m) => ({ default: m.Verify })));
+const Entries = lazy(() => import("./pages/Entries.tsx").then((m) => ({ default: m.Entries })));
 const Mine = lazy(() => import("./pages/Mine.tsx").then((m) => ({ default: m.Mine })));
 import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource-variable/jetbrains-mono";
@@ -26,6 +27,7 @@ const router = createBrowserRouter([
       { path: "/giveaways", element: <Page><Giveaways /></Page> },
       { path: "/create", element: <Page><Create /></Page> },
       { path: "/mine", element: <Page><Mine /></Page> },
+      { path: "/entries", element: <Page><Entries /></Page> },
       // Public giveaway links (/g/<id>) are what organizers post and the enclave checks for: keep this path.
       { path: "/g/:id", element: <Page><Verify /></Page> },
       { path: "/g/:id/post", element: <Page><Post /></Page> },

@@ -9,6 +9,8 @@ import { Empty, Skeleton, SkeletonTiles } from "../components/states.tsx";
 import { explorerObj, explorerTx, reader, short, xPost } from "../lib/app.ts";
 import { Copy, modeName, prizeText, StatusBadge, when } from "../components/bits.tsx";
 import { Console } from "../components/Console.tsx";
+import { EnterCard } from "../components/EnterCard.tsx";
+import { describeRules } from "../lib/participant.ts";
 import { Dot, StatusWord } from "../components/ui.tsx";
 
 type TabKey = "summary" | "entrants" | "checks" | "details";
@@ -63,6 +65,7 @@ export function Verify() {
 
         {tab === "summary" && (
           <>
+            {c.status === Status.OPEN && <EnterCard campaign={c} rules={r.rules} />}
             <Console report={r} chrome={false} />
             <div className="two">
               {r.doc && <Lookup report={r} />}
@@ -113,6 +116,14 @@ export function Verify() {
         {tab === "details" && (
           <section className="card tech">
             <header className="card-head"><span className="mono-label">On-chain and Walrus references</span></header>
+            {r.rules && (
+              <>
+                <h3 className="h3">Rules</h3>
+                <ul className="rules-list">
+                  {describeRules(r.rules).map((q) => <li key={q.text}><strong>{q.text}</strong>{q.detail && <span className="dim small"> {q.detail}</span>}</li>)}
+                </ul>
+              </>
+            )}
             <dl>
               <dt>Giveaway object</dt>
               <dd className="mono"><a href={explorerObj(c.id)}>{c.id}</a></dd>

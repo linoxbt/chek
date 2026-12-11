@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Status, type Campaign } from "@chek/core";
 import { prizeText } from "../components/bits.tsx";
@@ -23,7 +24,9 @@ const SORTS: Record<string, { label: string; cmp: (a: Campaign, b: Campaign) => 
 
 export function Giveaways() {
   const q = useQuery({ queryKey: ["campaigns"], queryFn: () => reader.campaigns() });
-  const [f, setF] = useState("all");
+  const [params, setParams] = useSearchParams();
+  const f = FILTERS.some((x) => x.key === params.get("f")) ? params.get("f")! : "all";
+  const setF = (k: string) => setParams(k === "all" ? {} : { f: k }, { replace: true });
   const [sort, setSort] = useState("newest");
   const [term, setTerm] = useState("");
   const all = useMemo(() => (q.data ?? []).filter((c) => c.status !== Status.DRAFT), [q.data]);
@@ -37,8 +40,8 @@ export function Giveaways() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="app-title">Giveaways</h1>
-          <p className="dim">Open one to see its entrants, its draw and every check.</p>
+          <h1 className="app-title">{f === "open" ? "Enter a giveaway" : "Giveaways"}</h1>
+          <p className="dim">{f === "open" ? "Open giveaways: open one to see how to enter. It takes a single reply on X." : "Open one to see its entrants, its draw and every check."}</p>
         </div>
       </div>
       <div className="toolbar">
