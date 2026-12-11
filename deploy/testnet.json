@@ -12,6 +12,13 @@
   ],
   "enclave_config_id": "0x72166e535efac05c7904ed682a2cb08294d990d2dc730380553acb9ea4da1e84",
   "config_digest": "J5NWN3KKH2HYmZvxbM8KT8du15b3KNj2vrD8EPzGRUBT",
-  "pcrs": "placeholder 0xff…ff (48 bytes each): no enclave can register until update_pcrs sets the real values",
-  "enclaves": []
+  "pcrs": "placeholder 0xff\u2026ff (48 bytes each): no enclave can register until update_pcrs sets the real values",
+  "enclaves": [],
+  "runner": {
+    "address": "0xf05fac7907e7f6f0b1fd22ecda807ccb34b0de619b082f8625adce9af00a243b",
+    "status_url": "https://runner-production-7a6a3ecb.up.railway.app/status",
+    "host": "Railway project chek, service runner (key on the /data volume)",
+    "funded_digest": "6hdTFrEjVmi7TgjEWR9SwZTZ7BVu6BeLr6mkLUGNygUR"
+  },
+  "website": "https://chek-giveaways.netlify.app"
 }
