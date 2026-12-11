@@ -88,11 +88,11 @@ state file and, unless `RUNNER_KEY` is set, the runner's own signing key, create
 | `RUNNER_KEY` | no | A `suiprivkey…` to use instead of the volume key |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | no | Operator alerts |
 | `X_BEARER_TOKEN` | for the live feed | Turns on the live activity feed |
-| `LIVE_FEED`, `LIVE_POLL_MS` | no | `off` disables the feed; poll interval (default 60 000 ms) |
+| `LIVE_FEED`, `LIVE_POLL_MS` | no | `off` disables the feed; how often replies are read (default 3 600 000 ms = 1 hour) |
 
 ## Live activity feed
 
-While a giveaway is open, the runner polls X recent search (`conversation_id:<post> is:reply`, incrementally
+While a giveaway is open, the runner polls X recent search once an hour (`LIVE_POLL_MS`), plus once more after close, (`conversation_id:<post> is:reply`, incrementally
 with `since_id`) and runs the rules over everything seen so far with `runFilter` from `@chek/core`, the
 TypeScript port of the enclave's filter that is cross-checked against it. SuiNS names resolve through Sui
 GraphQL, as in the enclave. The rules come from Walrus and must match the on-chain `rules_hash`. Judged Draw

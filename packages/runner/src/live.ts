@@ -3,6 +3,9 @@
  * provisionally, so entrants and the organizer can watch entries arrive. The enclave's snapshot at close
  * is still the only list that counts; this feed is a preview of it.
  *
+ * Replies are read once an hour by default (LIVE_POLL_MS). Each poll fetches only replies newer than the last
+ * one seen, and one more poll after close catches the last stretch before the feed stops.
+ *
  * Cost: each reply is read here once (incrementally, with since_id) and again by the enclave at close,
  * so X costs roughly double. LIVE_FEED=off turns it off.
  */
@@ -40,6 +43,8 @@ export interface CampaignFeed {
 export interface FeedView {
   campaign_id: string;
   provisional: true;
+  /** How often the runner reads new replies from X, in ms. */
+  poll_ms: number;
   updated_at: number;
   closed: boolean;
   replies_seen: number;
@@ -137,7 +142,7 @@ export class GraphqlNames implements Names {
 }
 
 /** The rules applied to everything seen so far, as the enclave would at close (AI verdicts pending). */
-export function view(c: Campaign, rules: RulesV1, f: CampaignFeed): FeedView {
+export function view(c: Campaign, rules: RulesV1, f: CampaignFeed, pollMs = 3_600_000): FeedView {
   const ctx: FilterContext = {
     post_id: c.postId,
     post_author_id: f.post_author_id ?? "",
@@ -162,7 +167,7 @@ export function view(c: Campaign, rules: RulesV1, f: CampaignFeed): FeedView {
       return { reply_id: x.reply_id, author_id: x.author_id, handle: r?.author.handle ?? "", created_at_ms: r?.created_at_ms ?? 0, address: null, via: null, status: "excluded", code: x.code };
     }),
   ].sort((a, b) => b.created_at_ms - a.created_at_ms);
-  return { campaign_id: c.id, provisional: true, updated_at: f.updated_at, closed: f.closed, replies_seen: out.replies_seen, eligible: out.entrants.length, entries };
+  return { campaign_id: c.id, provisional: true, poll_ms: pollMs, updated_at: f.updated_at, closed: f.closed, replies_seen: out.replies_seen, eligible: out.entrants.length, entries };
 }
 
 export interface LiveDeps {
@@ -181,6 +186,7 @@ export class LiveFeed {
   constructor(
     private readonly deps: LiveDeps,
     private readonly file: string | null,
+    private readonly pollMs = 3_600_000,
   ) {
     this.now = deps.now ?? Date.now;
     this.feeds = file && existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, CampaignFeed>) : {};
@@ -231,7 +237,7 @@ export class LiveFeed {
       rules = await this.deps.rules(c);
       this.rulesCache.set(id, rules);
     }
-    return view(c, rules, f);
+    return view(c, rules, f, this.pollMs);
   }
 }
 

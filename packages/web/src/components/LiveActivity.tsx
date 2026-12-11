@@ -8,7 +8,15 @@ import { relTime, useNow } from "../lib/time.ts";
 import { Empty } from "./states.tsx";
 import { Dot, StatusWord } from "./ui.tsx";
 
+/** How often this page asks the runner for the feed. The runner itself reads X once an hour. */
 const POLL_MS = 10_000;
+
+/** "every hour", "every 4 s" */
+function every(ms: number) {
+  if (ms >= 3_600_000) return ms === 3_600_000 ? "every hour" : `every ${Math.round(ms / 3_600_000)} hours`;
+  if (ms >= 60_000) return `every ${Math.round(ms / 60_000)} min`;
+  return `every ${Math.round(ms / 1000)} s`;
+}
 
 function useLiveFeed(id: string) {
   return useQuery({ queryKey: ["live", id], queryFn: () => reader.liveFeed(id), refetchInterval: POLL_MS, refetchIntervalInBackground: false });
@@ -59,14 +67,17 @@ export function LiveActivity({ campaignId }: { campaignId: string }) {
   return (
     <section aria-label="Live entries">
       <div className="live-banner">
-        <span className="mono-label ok-label"><Dot /> live · updates every {POLL_MS / 1000}s</span>
+        <span className="mono-label ok-label">
+          <Dot /> replies read from X {every(f.poll_ms ?? 3_600_000)}
+          {f.updated_at > 0 && <> · last read {relTime(f.updated_at, now)}{(f.poll_ms ?? 0) >= 60_000 && !f.closed ? ` · next ${relTime(f.updated_at + f.poll_ms!, now)}` : ""}</>}
+        </span>
         <span className="dim small">
           Provisional: replies checked against the rules as they arrive. The sealed enclave's snapshot at close is the official list
           {f.entries.some((e) => e.status === "judging") ? ", and the AI judge only runs then" : ""}.
         </span>
       </div>
       <div className="tiles stat-tiles live-tiles">
-        <div className="tile"><span className="mono-label">Replies read</span><strong className="tile-v">{f.replies_seen}</strong><span className="mono small dim">updated {relTime(f.updated_at, now)}</span></div>
+        <div className="tile"><span className="mono-label">Replies read</span><strong className="tile-v">{f.replies_seen}</strong><span className="mono small dim">as of {relTime(f.updated_at, now)}</span></div>
         <div className="tile"><span className="mono-label">Eligible so far</span><strong className="tile-v">{f.eligible}</strong><span className="mono small dim">meet the rules</span></div>
         <div className="tile"><span className="mono-label">Not counted</span><strong className="tile-v">{f.replies_seen - f.eligible}</strong><span className="mono small dim">with a reason</span></div>
       </div>
@@ -80,7 +91,7 @@ export function LiveActivity({ campaignId }: { campaignId: string }) {
         </div>
       </div>
       {rows.length === 0 ? (
-        <Empty title="No replies yet">Replies to the post appear here within a minute.</Empty>
+        <Empty title="No replies yet">Chek reads replies {every(f.poll_ms ?? 3_600_000)}; new ones appear here after the next read.</Empty>
       ) : (
         <div className="gtable live-table" role="table" aria-label="Live entries">
           {rows.map((e) => <Row key={e.reply_id} e={e} fresh={fresh.has(e.reply_id)} now={now} />)}

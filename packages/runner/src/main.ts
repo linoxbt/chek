@@ -38,6 +38,7 @@ const live = cfg.live
   ? new LiveFeed(
       { x: new XHttpRecent(cfg.live.xBearer), names: new GraphqlNames(cfg.live.graphqlUrl), campaign: (id) => chain.campaign(id), rules: rulesFromBlob((b) => walrus.get(b)) },
       cfg.stateFile.replace(/[^/]*$/, "") + "live-feed.json",
+      cfg.live.pollMs,
     )
   : null;
 let liveErrors: string[] = [];

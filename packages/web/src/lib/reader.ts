@@ -33,7 +33,7 @@ export interface LiveEntry {
 }
 
 export type LiveFeed =
-  | { state: "live"; updated_at: number; closed: boolean; replies_seen: number; eligible: number; entries: LiveEntry[] }
+  | { state: "live"; poll_ms?: number; updated_at: number; closed: boolean; replies_seen: number; eligible: number; entries: LiveEntry[] }
   | { state: "unavailable"; reason: string };
 
 export interface EnclaveConfigInfo {

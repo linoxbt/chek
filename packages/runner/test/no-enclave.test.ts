@@ -39,6 +39,12 @@ describe("config", () => {
     expect(c.runnerKey).toBeNull();
     expect(c.keyFile).toBe("/data/runner.key");
   });
+  it("reads replies once an hour by default, when an X token is set", () => {
+    expect(loadConfig(base).live).toBeNull();
+    expect(loadConfig({ ...base, X_BEARER_TOKEN: "t" }).live).toMatchObject({ pollMs: 3_600_000 });
+    expect(loadConfig({ ...base, X_BEARER_TOKEN: "t", LIVE_POLL_MS: "600000" }).live).toMatchObject({ pollMs: 600_000 });
+    expect(loadConfig({ ...base, X_BEARER_TOKEN: "t", LIVE_FEED: "off" }).live).toBeNull();
+  });
   it("needs the enclave ID and HMAC key once ENCLAVE_URL is set", () => {
     expect(() => loadConfig({ ...base, ENCLAVE_URL: "https://enclave" })).toThrow(/ENCLAVE_ID/);
     const c = loadConfig({ ...base, ENCLAVE_URL: "https://enclave", ENCLAVE_ID: "0x1", ENCLAVE_HMAC_KEY: "k" });

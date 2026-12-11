@@ -107,7 +107,7 @@ export class DemoReader implements Reader {
       author_id: String(5000 + k),
       created_at_ms: k < 3 ? base + k * 1800_000 : T0 + (k - 3) * EVERY_MS,
     }));
-    return { state: "live", updated_at: Date.now(), closed: false, replies_seen: entries.length, eligible: entries.filter((e) => e.status !== "excluded").length, entries: entries.reverse() };
+    return { state: "live", poll_ms: EVERY_MS, updated_at: Date.now(), closed: false, replies_seen: entries.length, eligible: entries.filter((e) => e.status !== "excluded").length, entries: entries.reverse() };
   }
   async blob(id: string) {
     if (id === DEMO_RULES_BLOB) return enc.encode(r.rules_json);

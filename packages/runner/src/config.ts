@@ -56,7 +56,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID ? { telegram: { token: env.TELEGRAM_BOT_TOKEN, chatId: env.TELEGRAM_CHAT_ID } } : {}),
     live:
       env.X_BEARER_TOKEN && env.LIVE_FEED !== "off"
-        ? { xBearer: env.X_BEARER_TOKEN, pollMs: Number(env.LIVE_POLL_MS ?? 60_000), graphqlUrl: env.SUI_GRAPHQL_URL ?? `https://graphql.${network}.sui.io/graphql` }
+        ? { xBearer: env.X_BEARER_TOKEN, pollMs: Number(env.LIVE_POLL_MS ?? 3_600_000), graphqlUrl: env.SUI_GRAPHQL_URL ?? `https://graphql.${network}.sui.io/graphql` }
         : null,
   };
 }
