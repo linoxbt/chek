@@ -11,6 +11,7 @@
 //! Every value that changes what the enclave does is a constant here, so it is part of the
 //! build and therefore of the PCRs: hosts, model, API version, prompt.
 
+pub mod chain;
 pub mod judge;
 pub mod snapshot;
 pub mod spike;

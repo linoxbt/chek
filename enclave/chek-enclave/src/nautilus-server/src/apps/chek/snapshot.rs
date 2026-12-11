@@ -7,6 +7,7 @@
 //! anything but echoing back, because `commit_snapshot` rejects a payload whose fields differ from
 //! the campaign. Rules are accepted only as canonical bytes, so their hash is the on-chain one.
 
+use super::chain::{EntrySource, OnchainCampaign, SuiGraphqlEntries};
 use super::judge::{AnthropicJudge, Judge};
 use super::suins::{NameService, SuiGraphqlNames};
 use super::x::{XClient, XSource};
@@ -18,9 +19,12 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use bytes::Bytes;
 use chek_core::blake2b256;
-use chek_core::filter::{finalize, is_linked, names_to_resolve, select, FilterContext, Verdict};
+use chek_core::filter::{
+    finalize, is_linked, names_to_resolve, select, Entrant, Excluded, FilterContext, Outcome,
+    Reason, Verdict, MAX_AI_REASON_CHARS,
+};
 use chek_core::json::u64_string;
-use chek_core::rules::{parse_canonical_rules, Mode};
+use chek_core::rules::{parse_canonical_rules, Mode, Platform, Rules};
 use chek_core::snapshot::{build_snapshot, AiInfo, SnapshotFacts, SnapshotPayload};
 use fastcrypto::ed25519::Ed25519KeyPair;
 use fastcrypto::traits::{KeyPair, Signer, ToFromBytes};
@@ -134,16 +138,18 @@ fn parse_campaign_id(s: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
-pub struct Deps<X, N, J> {
+pub struct Deps<X, N, J, E> {
     pub x: X,
     pub names: N,
     pub judge: J,
+    /// Sui GraphQL, for giveaways whose entries are on-chain (platform `sui`).
+    pub chain: E,
 }
 
 /// The whole snapshot, from request to signed payload. `now_ms` is the enclave clock;
 /// `request_counter` counts snapshots computed since the enclave started (shown on Verify).
-pub async fn take_snapshot<X: XSource, N: NameService, J: Judge>(
-    deps: &Deps<X, N, J>,
+pub async fn take_snapshot<X: XSource, N: NameService, J: Judge, E: EntrySource>(
+    deps: &Deps<X, N, J, E>,
     kp: &Ed25519KeyPair,
     req: &SnapshotRequest,
     now_ms: u64,
@@ -168,6 +174,19 @@ pub async fn take_snapshot<X: XSource, N: NameService, J: Judge>(
         || req.max_replies_read > 20_000
     {
         return Err(bad("k or caps out of range"));
+    }
+    if rules.platform == Platform::Sui {
+        return onchain_snapshot(
+            deps,
+            kp,
+            req,
+            &rules,
+            rules_hash,
+            campaign_id,
+            now_ms,
+            request_counter,
+        )
+        .await;
     }
     if req.opened_at != (req.post_id >> 22) + X_EPOCH_MS || req.opened_at >= req.closes_at {
         return Err(bad(
@@ -307,6 +326,180 @@ pub async fn take_snapshot<X: XSource, N: NameService, J: Judge>(
     })
 }
 
+fn check_window(closes_at: u64, now_ms: u64) -> Result<(), SnapshotError> {
+    if now_ms < closes_at + SETTLE_MS {
+        return Err(SnapshotError::Window(
+            "too early: the giveaway has not closed".into(),
+        ));
+    }
+    if now_ms > closes_at + FETCH_WINDOW_MS {
+        return Err(SnapshotError::Window(
+            "too late: more than 6 hours after close".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Judged Draw over on-chain entries (platform `sui`). Entrants entered with a wallet transaction and wrote
+/// an answer; the enclave reads both from the campaign object itself, judges each answer against the
+/// rubric, and signs the list of wallets that passed. Each leaf's `author_id` is the entry index, so anyone
+/// can match a snapshot entrant to `entry_list[author_id]`. A Random Draw with on-chain entries never
+/// comes here: the contract draws straight from its entry list.
+#[allow(clippy::too_many_arguments)]
+async fn onchain_snapshot<X: XSource, N: NameService, J: Judge, E: EntrySource>(
+    deps: &Deps<X, N, J, E>,
+    kp: &Ed25519KeyPair,
+    req: &SnapshotRequest,
+    rules: &Rules,
+    rules_hash: [u8; 32],
+    campaign_id: [u8; 32],
+    now_ms: u64,
+    request_counter: u64,
+) -> Result<SnapshotResponse, SnapshotError> {
+    let bad = |m: &str| SnapshotError::BadRequest(m.to_owned());
+    let Some(rubric) = rules.rubric.as_ref().filter(|_| rules.mode == Mode::Judged) else {
+        return Err(bad("a Random Draw with on-chain entries needs no snapshot"));
+    };
+    if req.post_id != 0 || req.opened_at >= req.closes_at {
+        return Err(bad(
+            "on-chain entries: post_id must be 0 and opened_at before closes_at",
+        ));
+    }
+    check_window(req.closes_at, now_ms)?;
+
+    let c: OnchainCampaign = deps.chain.campaign(&req.campaign_id).await?;
+    if !c.type_repr.contains("::campaign::Campaign<") {
+        return Err(bad("that object is not a Chek giveaway"));
+    }
+    if c.source != 1
+        || c.mode != req.mode
+        || c.opened_at != req.opened_at
+        || c.closes_at != req.closes_at
+    {
+        return Err(bad("the request does not match the giveaway on-chain"));
+    }
+    if c.checkpoint_ms < c.closes_at {
+        return Err(SnapshotError::Window(
+            "too early: the chain has not reached the close time yet".into(),
+        ));
+    }
+    let count = c.entries.len();
+    if count > req.max_entrants as usize || count > req.max_replies_read as usize {
+        return Err(SnapshotError::Upstream(
+            "more entries than the giveaway allows".into(),
+        ));
+    }
+
+    // Judge the first max_judged entries, in entry order.
+    let judged = count.min(req.max_judged as usize);
+    let mut texts = Vec::with_capacity(judged);
+    for j in 0..judged {
+        let a = c
+            .answers
+            .get(&(j as u32))
+            .ok_or_else(|| SnapshotError::Upstream(format!("entry {j} has no answer on-chain")))?;
+        texts.push(String::from_utf8_lossy(a).into_owned());
+    }
+    let mut verdicts: Vec<Verdict> = Vec::with_capacity(judged);
+    for chunk in texts.chunks(JUDGE_CONCURRENCY) {
+        for r in join_all(
+            chunk
+                .iter()
+                .map(|t| deps.judge.judge(&rubric.prompt, t, None)),
+        )
+        .await
+        {
+            verdicts.push(r?);
+        }
+    }
+    let mut entrants = Vec::new();
+    let mut excluded = Vec::new();
+    for (j, addr) in c.entries.iter().enumerate() {
+        let id = j as u64;
+        match verdicts.get(j) {
+            None => excluded.push(Excluded {
+                reply_id: id,
+                author_id: id,
+                code: Reason::OverCap,
+                reason: None,
+            }),
+            Some(v) if !v.pass => excluded.push(Excluded {
+                reply_id: id,
+                author_id: id,
+                code: Reason::AiFail,
+                reason: Some(v.reason.chars().take(MAX_AI_REASON_CHARS).collect()),
+            }),
+            Some(_) => entrants.push(Entrant {
+                i: entrants.len() as u32,
+                reply_id: id,
+                author_id: id,
+                handle: String::new(),
+                address: format!("0x{}", hex::encode(addr)),
+                via: "onchain".to_owned(),
+                verdict: "pass".to_owned(),
+            }),
+        }
+    }
+    let outcome = Outcome {
+        replies_seen: count as u32,
+        entrants,
+        excluded,
+    };
+    let built = build_snapshot(
+        &SnapshotFacts {
+            campaign_id,
+            post_id: 0,
+            post_author_id: 0,
+            linked: true,
+            fetched_at: now_ms,
+            rules_hash,
+            posts_read: 0,
+            users_read: 0,
+            ai: Some(AiInfo {
+                model: LLM_MODEL_ID.to_owned(),
+                rubric_hash: blake2b256(rubric.prompt.as_bytes()),
+                judged: judged as u32,
+            }),
+        },
+        &outcome,
+    );
+    let payload = SnapshotPayload {
+        campaign_id,
+        post_id: 0,
+        rules_hash: rules_hash.to_vec(),
+        opened_at: req.opened_at,
+        closes_at: req.closes_at,
+        mode: req.mode,
+        k: req.k,
+        max_entrants: req.max_entrants,
+        max_judged: req.max_judged,
+        max_replies_read: req.max_replies_read,
+        fetched_at: now_ms,
+        n: built.n,
+        replies_seen: built.replies_seen,
+        root: built.root.to_vec(),
+        snapshot_hash: built.snapshot_hash.to_vec(),
+        linked: true,
+        post_author_id: 0,
+        request_counter,
+    };
+    let signature = kp.sign(&payload.signing_bytes());
+    info!(
+        "onchain snapshot: entries={count} n={} llm_calls={judged}",
+        built.n
+    );
+    Ok(SnapshotResponse {
+        payload: payload.to_json(),
+        payload_bcs: hex::encode(payload.bcs()),
+        signature: hex::encode(signature.as_ref()),
+        public_key: hex::encode(kp.public().as_bytes()),
+        snapshot_json: built.document,
+        posts_read: 0,
+        users_read: 0,
+        llm_calls: judged as u64,
+    })
+}
+
 /// Per-enclave snapshot state: one snapshot at a time, a counter, and a 1-hour cache of results
 /// keyed by request body, so a retried request doesn't spend X credit twice (R13).
 pub struct SnapshotState {
@@ -368,6 +561,7 @@ pub async fn snapshot(
         x: XClient::new(state.secrets.x_bearer_token.clone()),
         names: SuiGraphqlNames::default(),
         judge: AnthropicJudge::new(state.secrets.anthropic_api_key.clone()),
+        chain: SuiGraphqlEntries::default(),
     };
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -527,7 +721,45 @@ mod tests {
         }
     }
 
-    fn deps(down: (bool, bool, bool)) -> Deps<MockX, MockNames, MockJudge> {
+    /// An on-chain giveaway: entries 0..n with answers; `checkpoint` is the chain time of the read.
+    struct MockChain {
+        c: OnchainCampaign,
+        down: bool,
+    }
+    impl EntrySource for MockChain {
+        async fn campaign(&self, _: &str) -> Result<OnchainCampaign, UpstreamError> {
+            if self.down {
+                return Err(UpstreamError("GraphQL down".into()));
+            }
+            Ok(self.c.clone())
+        }
+    }
+
+    fn onchain(answers: &[&str]) -> OnchainCampaign {
+        OnchainCampaign {
+            type_repr: "0x88::campaign::Campaign<0x2::sui::SUI>".into(),
+            source: 1,
+            mode: 1,
+            opened_at: 1_000,
+            closes_at: closes(),
+            checkpoint_ms: closes() + 5_000,
+            entries: (0..answers.len()).map(|j| [j as u8 + 1; 32]).collect(),
+            answers: answers
+                .iter()
+                .enumerate()
+                .map(|(j, a)| (j as u32, a.as_bytes().to_vec()))
+                .collect(),
+        }
+    }
+
+    fn no_chain() -> MockChain {
+        MockChain {
+            c: onchain(&[]),
+            down: true,
+        }
+    }
+
+    fn deps(down: (bool, bool, bool)) -> Deps<MockX, MockNames, MockJudge, MockChain> {
         Deps {
             x: MockX {
                 replies: replies(),
@@ -538,6 +770,7 @@ mod tests {
                 calls: AtomicUsize::new(0),
                 down: down.2,
             },
+            chain: no_chain(),
         }
     }
 
@@ -547,7 +780,7 @@ mod tests {
 
     async fn run(
         req: &SnapshotRequest,
-        d: &Deps<MockX, MockNames, MockJudge>,
+        d: &Deps<MockX, MockNames, MockJudge, MockChain>,
     ) -> Result<SnapshotResponse, SnapshotError> {
         take_snapshot(d, &key(), req, closes() + 60_000, 3).await
     }
@@ -697,5 +930,156 @@ mod tests {
         assert!(!verify_hmac(b"other", body, &tag));
         assert!(!verify_hmac(key, body, ""));
         assert!(!verify_hmac(key, body, "zz"));
+    }
+
+    fn onchain_rules(judged: bool) -> String {
+        chek_core::canonicalize(&json!({
+            "v": 1, "platform": "sui", "mode": if judged { "judged" } else { "draw" }, "entry": "transaction",
+            "direct_replies_only": false, "min_account_age_days": 0, "min_followers": 0,
+            "required_text": [], "require_media": false, "exclude_author_ids": [],
+            "exclude_post_author": true,
+            "rubric": if judged { json!({"prompt": "Pass entries with a yeti drawing.", "model": LLM_MODEL_ID}) } else { Value::Null },
+        }))
+        .unwrap()
+    }
+
+    fn onchain_request(max_judged: u32) -> SnapshotRequest {
+        SnapshotRequest {
+            campaign_id: CAMPAIGN.into(),
+            post_id: 0,
+            opened_at: 1_000,
+            closes_at: closes(),
+            mode: 1,
+            k: 2,
+            max_entrants: 5000,
+            max_judged,
+            max_replies_read: 20000,
+            rules_json: onchain_rules(true),
+        }
+    }
+
+    fn onchain_deps(c: OnchainCampaign) -> Deps<MockX, MockNames, MockJudge, MockChain> {
+        let mut d = deps((true, true, false));
+        d.chain = MockChain { c, down: false };
+        d
+    }
+
+    #[tokio::test]
+    async fn onchain_judged_reads_entries_from_chain_and_never_touches_x() {
+        let d = onchain_deps(onchain(&[
+            "my drawing",
+            "just words",
+            "another drawing",
+            "drawing!",
+        ]));
+        let r = run(&onchain_request(3), &d).await.unwrap();
+        let p = &r.payload;
+        assert_eq!(p["post_id"], "0");
+        assert_eq!(p["linked"], true);
+        assert_eq!(p["replies_seen"], 4);
+        assert_eq!(
+            p["n"], 2,
+            "entry 1 fails the judge, entry 3 is over the judged cap"
+        );
+        assert_eq!(d.judge.calls.load(Ordering::SeqCst), 3);
+        assert_eq!(r.llm_calls, 3);
+        let doc: Value = serde_json::from_str(&r.snapshot_json).unwrap();
+        let e = doc["entrants"].as_array().unwrap();
+        assert_eq!(e[0]["author_id"], "0");
+        assert_eq!(e[0]["address"], format!("0x{}", "01".repeat(32)));
+        assert_eq!(e[1]["author_id"], "2");
+        assert_eq!(e[1]["i"], 1);
+        assert_eq!(e[1]["via"], "onchain");
+        let x = doc["excluded"].as_array().unwrap();
+        assert_eq!(x[0]["code"], "AI_FAIL");
+        assert_eq!(x[0]["author_id"], "1");
+        assert_eq!(x[1]["code"], "OVER_CAP");
+        assert_eq!(doc["ai"]["judged"], 3);
+        assert_eq!(
+            blake2b256(r.snapshot_json.as_bytes()).to_vec(),
+            hex::decode(p["snapshot_hash"].as_str().unwrap()).unwrap()
+        );
+        let pk = Ed25519PublicKey::from_bytes(&hex::decode(&r.public_key).unwrap()).unwrap();
+        let sig = Ed25519Signature::from_bytes(&hex::decode(&r.signature).unwrap()).unwrap();
+        let bcs = hex::decode(&r.payload_bcs).unwrap();
+        let mut intent = vec![1u8];
+        intent.extend((closes() + 60_000).to_le_bytes());
+        intent.extend(&bcs);
+        assert!(pk.verify(&intent, &sig).is_ok());
+    }
+
+    #[tokio::test]
+    async fn onchain_requests_must_match_the_chain() {
+        let ok = onchain(&["drawing"]);
+        let cases: Vec<(SnapshotRequest, OnchainCampaign, &str)> = vec![
+            (
+                {
+                    let mut r = onchain_request(10);
+                    r.post_id = 5;
+                    r
+                },
+                ok.clone(),
+                "post_id",
+            ),
+            (
+                {
+                    let mut r = onchain_request(10);
+                    r.opened_at = 2_000;
+                    r
+                },
+                ok.clone(),
+                "does not match",
+            ),
+            (
+                onchain_request(10),
+                OnchainCampaign {
+                    source: 0,
+                    ..ok.clone()
+                },
+                "does not match",
+            ),
+            (
+                onchain_request(10),
+                OnchainCampaign {
+                    type_repr: "0x2::coin::Coin<0x2::sui::SUI>".into(),
+                    ..ok.clone()
+                },
+                "not a Chek giveaway",
+            ),
+        ];
+        for (req, c, want) in cases {
+            match run(&req, &onchain_deps(c)).await {
+                Err(SnapshotError::BadRequest(m)) => assert!(m.contains(want), "{m}"),
+                other => panic!("{want}: {other:?}"),
+            }
+        }
+        // The chain read happened before close: too early, however late the enclave clock says it is.
+        let lagging = OnchainCampaign {
+            checkpoint_ms: closes() - 1,
+            ..ok.clone()
+        };
+        assert!(matches!(
+            run(&onchain_request(10), &onchain_deps(lagging)).await,
+            Err(SnapshotError::Window(_))
+        ));
+        // A missing answer, or GraphQL being down, fails the whole snapshot.
+        let mut gap = ok.clone();
+        gap.answers.clear();
+        assert!(matches!(
+            run(&onchain_request(10), &onchain_deps(gap)).await,
+            Err(SnapshotError::Upstream(_))
+        ));
+        let mut down = onchain_deps(ok.clone());
+        down.chain.down = true;
+        assert!(matches!(
+            run(&onchain_request(10), &down).await,
+            Err(SnapshotError::Upstream(_))
+        ));
+        // A Random Draw with on-chain entries is drawn by the contract, never snapshotted.
+        let mut draw = onchain_request(10);
+        draw.mode = 0;
+        draw.rules_json = onchain_rules(false);
+        let r = run(&draw, &onchain_deps(ok)).await;
+        assert!(matches!(r, Err(SnapshotError::BadRequest(_))), "{r:?}");
     }
 }

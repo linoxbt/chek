@@ -97,7 +97,7 @@ export function Verify() {
                       <li key={w.rank}>
                         <span className="step-num mono small-num">{String(w.rank).padStart(2, "0")}</span>
                         <span className="who">
-                          <strong>{w.entrant?.handle ? `@${w.entrant.handle}` : w.entrant ? `Entry #${w.index + 1}` : "?"}</strong>
+                          <strong>{w.entrant?.handle ? `@${w.entrant.handle}` : w.entrant ? `Entry #${Number(w.entrant.author_id) + 1}` : "?"}</strong>
                           <span className="mono dim small">{w.entrant ? short(w.entrant.address) : ""}</span>
                         </span>
                         {w.payout ? <a href={explorerTx(w.payout.digest)}><StatusWord tone="ok">paid</StatusWord></a> : <StatusWord tone={c.paid[w.rank - 1] ? "ok" : "warn"}>{c.paid[w.rank - 1] ? "paid" : "pending"}</StatusWord>}
@@ -272,7 +272,7 @@ function Entrants({ report }: { report: VerifyReport }) {
             return (
               <div className="et-row" role="row" key={e.i}>
                 <span className="mono dim">{String(e.i + 1).padStart(3, "0")}</span>
-                <span><a href={`https://x.com/i/status/${e.reply_id}`}>@{e.handle}</a></span>
+                <span>{e.via === "onchain" ? <span className="mono">Entry #{Number(e.author_id) + 1}</span> : <a href={`https://x.com/i/status/${e.reply_id}`}>@{e.handle}</a>}</span>
                 <span className="mono dim">{short(e.address)}</span>
                 <span className="mono dim">{e.via}{e.verdict === "pass" && doc.ai ? " · ai pass" : ""}</span>
                 <span>{rank >= 0 ? <StatusWord tone="ok">{`winner #${rank + 1}`}</StatusWord> : <StatusWord tone="idle">entrant</StatusWord>}</span>
@@ -285,7 +285,7 @@ function Entrants({ report }: { report: VerifyReport }) {
           <div className="et-row out gt-head mono-label" role="row"><span>Reply</span><span>Reason</span><span>Code</span></div>
           {(rows as typeof outs).slice(p * PAGE, p * PAGE + PAGE).map((x) => (
             <div className="et-row out" role="row" key={x.reply_id}>
-              <span className="mono"><a href={`https://x.com/i/status/${x.reply_id}`}>…{x.reply_id.slice(-8)}</a></span>
+              <span className="mono">{report.campaign.source === SOURCE_ONCHAIN ? `Entry #${Number(x.author_id) + 1}` : <a href={`https://x.com/i/status/${x.reply_id}`}>…{x.reply_id.slice(-8)}</a>}</span>
               <span className="dim">{x.reason ?? REASON_TEXT[x.code as ReasonCode] ?? x.code}</span>
               <span><StatusWord tone="bad">{x.code.toLowerCase()}</StatusWord></span>
             </div>

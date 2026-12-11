@@ -188,7 +188,21 @@ export async function verifyCampaign(reader: Reader, id: string): Promise<Verify
       rootOk = false;
     }
     check(checks, "root", "Entrant list matches the Merkle root", rootOk, "Rebuilding the Merkle tree from the entrants gives the root the draw used.", "The entrant list does not give the committed Merkle root.");
-    check(
+    if (c.source === SOURCE_ONCHAIN) {
+      // Judged Draw over on-chain entries: every entry is accounted for exactly once, by its index.
+      const seen = new Set<string>();
+      const rows = [...doc.entrants.map((e) => e.author_id), ...doc.excluded.map((x) => x.author_id)];
+      const covers = rows.every((id) => !seen.has(id) && seen.add(id)) && seen.size === c.entries.length && rows.every((id) => Number(id) < c.entries.length);
+      const sameWallets = doc.entrants.every((e) => c.entries[Number(e.author_id)]?.toLowerCase() === e.address.toLowerCase());
+      check(
+        checks,
+        "entries",
+        "Judged list is the on-chain entry list",
+        covers && sameWallets && s.repliesSeen === c.entries.length,
+        `All ${c.entries.length} on-chain entries were judged or set aside by the enclave, and every entrant it passed is the wallet recorded at that entry number.`,
+        "The snapshot's entrants do not match the wallets recorded on-chain.",
+      );
+    } else check(
       checks,
       "linked",
       "Post links to this giveaway",

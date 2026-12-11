@@ -10,7 +10,7 @@
  * so X costs roughly double. LIVE_FEED=off turns it off.
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { parseCanonicalRules, runFilter, Status, toHex, type Campaign, type FilterContext, type Reply, type RulesV1, type Verdict } from "@chek/core";
+import { parseCanonicalRules, runFilter, Status, toHex, type Campaign, type FilterContext, type Reply, type RulesV1, type Verdict, SOURCE_ONCHAIN } from "@chek/core";
 
 export const X_API = "https://api.x.com";
 const RECENT_WINDOW_MS = 7 * 24 * 3600_000 - 60_000; // recent search reaches back 7 days
@@ -209,6 +209,8 @@ export class LiveFeed {
 
   private async poll(id: string) {
     const c = await this.deps.campaign(id);
+    // On-chain entries are read from the chain by the website; nothing to fetch from X.
+    if (c.source === SOURCE_ONCHAIN) return;
     if (c.status !== Status.OPEN) {
       if (this.feeds[id]) this.feeds[id]!.closed = true;
       return;

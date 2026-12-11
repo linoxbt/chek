@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blake2b256, Status, toHex, type Reply, type RulesV1 } from "@chek/core";
+import { blake2b256, SOURCE_ONCHAIN, Status, toHex, type Reply, type RulesV1 } from "@chek/core";
 import { LiveFeed, parseRecentPage, rulesFromBlob, type Names, type XRecent } from "../src/live.ts";
 import { campaign, fixture } from "./world.ts";
 
@@ -44,6 +44,13 @@ function feed(x: FakeX, r: RulesV1, now = OPEN.openedAt + 3600_000) {
 }
 
 describe("live feed", () => {
+  it("never calls X for a giveaway whose entries are on-chain", async () => {
+    const x = new FakeX();
+    const onchain = { ...OPEN, source: SOURCE_ONCHAIN, postId: "0" };
+    const f = new LiveFeed({ x, names, campaign: async () => onchain, rules: async () => drawRules, now: () => OPEN.openedAt + 3600_000 }, null);
+    expect(await f.tick([OPEN.id])).toEqual([]);
+    expect(x.calls).toEqual([]);
+  });
   it("adds replies as they arrive, polling incrementally", async () => {
     const x = new FakeX();
     x.batches = [[reply(`gm #Yeti ${A(1)}`, { id: "1", handle: "ann" })], [reply("#yeti yeti.sui", { id: "2", handle: "bo" })]];

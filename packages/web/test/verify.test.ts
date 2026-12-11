@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Status } from "@chek/core";
+import { blake2b256, canonicalize, MerkleTree, Status, toHex, type SnapshotDocument } from "@chek/core";
 import { DemoReader, DEMO_SNAPSHOT_BLOB } from "../src/lib/demo.ts";
 import { lookupEntrant, verifyCampaign } from "../src/lib/verify-page.ts";
 import fixture from "../../../fixtures/snapshot-e2e.json";
@@ -57,6 +57,49 @@ describe("verifyCampaign", () => {
     const rep = await verifyCampaign(r, settled.id);
     expect(rep.ok).toBe(false);
     expect(rep.checks.find((c) => c.id === "payouts")?.state).toBe("fail");
+  });
+
+  it("an on-chain Judged Draw checks the enclave's list against the entry list", async () => {
+    // Re-express the demo Judged Draw as on-chain entries: author_id becomes the entry index.
+    const base = new DemoReader();
+    const doc = JSON.parse(new TextDecoder().decode(await base.blob(DEMO_SNAPSHOT_BLOB))) as SnapshotDocument;
+    const n = doc.entrants.length;
+    const entries = [...doc.entrants.map((e) => e.address), ...doc.excluded.map((_, k) => "0x" + (k + 1).toString(16).padStart(64, "0"))];
+    const onchainDoc: SnapshotDocument = {
+      ...doc,
+      post_id: "0",
+      post_author_id: "0",
+      linked: true,
+      replies_seen: entries.length,
+      entrants: doc.entrants.map((e, k) => ({ ...e, reply_id: String(k), author_id: String(k), handle: "", via: "onchain" })),
+      excluded: doc.excluded.map((x, k) => ({ ...x, reply_id: String(n + k), author_id: String(n + k) })),
+    };
+    const make = (d: SnapshotDocument, wallets: string[]) => {
+      const text = canonicalize(d);
+      const root = toHex(new MerkleTree(d.entrants.map((e) => ({ i: e.i, author_id: e.author_id, address: e.address }))).root);
+      return tampered((r) => {
+        const camp = r.campaign.bind(r);
+        r.campaign = async (id) => {
+          const c = await camp(id);
+          if (id !== SETTLED || !c.snapshot) return c;
+          return { ...c, source: 1, postId: "0", entries: wallets, snapshot: { ...c.snapshot, root, snapshotHash: toHex(blake2b256(enc.encode(text))), repliesSeen: wallets.length, postAuthorId: "0", linked: true } };
+        };
+        const blob = r.blob.bind(r);
+        r.blob = async (id) => (id === DEMO_SNAPSHOT_BLOB ? enc.encode(text) : blob(id));
+      });
+    };
+    const good = await verifyCampaign(make(onchainDoc, entries), SETTLED);
+    expect(good.checks.filter((c) => c.state !== "pass")).toEqual([]);
+    expect(good.checks.map((c) => c.id)).toContain("entries");
+    expect(good.checks.map((c) => c.id)).not.toContain("linked");
+    // The enclave passed a wallet that is not the one recorded at that entry number.
+    const swapped = [...entries];
+    swapped[0] = "0x" + "ee".repeat(32);
+    const bad = await verifyCampaign(make(onchainDoc, swapped), SETTLED);
+    expect(bad.checks.find((c) => c.id === "entries")?.state).toBe("fail");
+    // An entry the enclave never accounted for.
+    const extra = await verifyCampaign(make(onchainDoc, [...entries, "0x" + "ab".repeat(32)]), SETTLED);
+    expect(extra.checks.find((c) => c.id === "entries")?.state).toBe("fail");
   });
 
   it("fails when the snapshot file on Walrus was changed", async () => {

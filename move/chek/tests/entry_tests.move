@@ -745,3 +745,61 @@ fun entries_stop_at_max_entrants() {
     enter_plain(&mut sc, &clock, id, user(2), 0, b"");
     abort 0
 }
+
+// === Judged Draw over on-chain entries: the enclave's snapshot must cover exactly the entry list ===
+
+fun onchain_payload(c: &Campaign<SUI>, n: u32, replies_seen: u32, post_author_id: u64, linked: bool): chek::snapshot::SnapshotPayload {
+    chek::snapshot::new(
+        object::id(c), campaign::post_id(c), campaign::rules_hash(c), campaign::opened_at(c),
+        campaign::closes_at(c), campaign::mode(c), campaign::k(c), campaign::max_entrants(c),
+        campaign::max_judged(c), campaign::max_replies_read(c), CLOSE + 60_000, n, replies_seen,
+        x"1111111111111111111111111111111111111111111111111111111111111111",
+        x"2222222222222222222222222222222222222222222222222222222222222222",
+        linked, post_author_id, 1,
+    )
+}
+
+fun judged_with_two_entries(): (Scenario, Clock, ID) {
+    let (mut sc, mut clock) = begin();
+    let (mut c, cap) = draft(&mut sc, &clock, JUDGED, 1, COIN);
+    fund(&mut sc, &mut c, &cap, 100);
+    let id = launch(&clock, c, cap);
+    enter_plain(&mut sc, &clock, id, user(0), 0, b"a drawing");
+    enter_plain(&mut sc, &clock, id, user(1), 0, b"words");
+    set_time(&mut clock, CLOSE + 120_000);
+    (sc, clock, id)
+}
+
+fun commit_onchain(sc: &mut Scenario, clock: &Clock, id: ID, n: u32, seen: u32, author: u64, linked: bool) {
+    sc.next_tx(OTHER);
+    let mut c = take(sc, id);
+    let p = onchain_payload(&c, n, seen, author, linked);
+    let v = campaign::enclave_version(&c);
+    campaign::commit_verified_for_testing(&mut c, object::id_from_address(@0xE1), v, p, b"blob", clock, sc.ctx());
+    ts::return_shared(c);
+}
+
+#[test]
+fun judged_onchain_snapshot_commits_when_it_covers_every_entry() {
+    let (mut sc, clock, id) = judged_with_two_entries();
+    commit_onchain(&mut sc, &clock, id, 1, 2, 0, true);
+    sc.next_tx(OTHER);
+    let c = take(&sc, id);
+    assert!(campaign::status(&c) == 2);
+    ts::return_shared(c);
+    finish(sc, clock);
+}
+
+#[test, expected_failure(abort_code = 10, location = chek::campaign)]
+fun judged_onchain_snapshot_must_count_every_entry() {
+    let (mut sc, clock, id) = judged_with_two_entries();
+    commit_onchain(&mut sc, &clock, id, 1, 1, 0, true);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = 10, location = chek::campaign)]
+fun judged_onchain_snapshot_has_no_post_author() {
+    let (mut sc, clock, id) = judged_with_two_entries();
+    commit_onchain(&mut sc, &clock, id, 1, 2, 44196397, true);
+    abort 0
+}

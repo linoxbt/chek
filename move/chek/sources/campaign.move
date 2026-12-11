@@ -605,6 +605,9 @@ fun commit_verified<C>(
     assert!(payload.root().length() == 32 && payload.snapshot_hash().length() == 32, EMismatch);
     assert!(n <= c.max_entrants && n <= replies_seen && replies_seen <= c.max_replies_read, EMismatch);
     assert!(c.mode == MODE_DRAW || n <= c.max_judged, EMismatch);
+    // On-chain entries: the enclave judged exactly the recorded list, which is frozen once entries close.
+    assert!(c.source == SOURCE_X || (replies_seen as u64) == c.entry_list.length(), EMismatch);
+    assert!(c.source == SOURCE_X || (payload.post_author_id() == 0 && payload.linked()), EMismatch);
 
     let now = clock.timestamp_ms();
     let fetched_at = payload.fetched_at();

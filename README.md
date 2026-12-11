@@ -1,9 +1,18 @@
 # Chek
 
-Provably fair X (Twitter) giveaways on Sui. The prize is escrowed on-chain before entries open, an
-attested Nautilus enclave turns the replies into a frozen entrant list, Sui's on-chain randomness
-picks the winners, and prizes are paid straight to the addresses entrants posted. Anyone can check
-every step.
+Provably fair giveaways on Sui. The prize is escrowed on-chain before entries open, entrants join
+with one wallet transaction (or, optionally, by replying to an X post), Sui's on-chain randomness
+picks the winners, and prizes are paid straight to the winners' wallets. Anyone can check every step.
+
+**Two ways to enter**, chosen per giveaway:
+
+- **In the Chek app (default, no X needed).** Entries are recorded on the giveaway object itself.
+  Organizers can require a SuiNS name, holding an NFT or a minimum coin balance, and a refundable
+  deposit. A Random Draw needs no enclave, AWS or AI: the contract draws from its own entry list.
+  A Judged Draw adds a written answer per entry, which the attested enclave judges against the
+  published rubric after close ([docs/onchain-entries.md](docs/onchain-entries.md)).
+- **By replying on X.** An attested Nautilus enclave reads the replies, applies the rules and
+  signs the entrant list. This needs the X API, which is paid.
 
 The full design is in the Chek Build Specification v1.0.
 
