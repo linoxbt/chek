@@ -9,8 +9,10 @@ const URLS = { testnet: "https://fullnode.testnet.sui.io:443", mainnet: "https:/
 export const dAppKit = createDAppKit({
   networks: [config.network],
   defaultNetwork: config.network,
-  // Demo mode makes no outside calls (the Slush web wallet fetches its metadata on load).
-  ...(config.demo ? { slushWalletConfig: null } : {}),
+  // The Slush *web* wallet fetches metadata from api.slush.app, which CORS blocks for this origin, so it can't
+  // work here and only fills the console with errors. Browser-extension wallets (the Slush extension included)
+  // connect through the wallet standard and are unaffected.
+  slushWalletConfig: null,
   // "Sign in with Google" (zkLogin through Enoki) joins the wallet list when both public values are set.
   ...(!config.demo && config.enokiApiKey && config.googleClientId
     ? {
