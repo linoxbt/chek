@@ -87,3 +87,17 @@ state file and, unless `RUNNER_KEY` is set, the runner's own signing key, create
 | `ENCLAVE_URL`, `ENCLAVE_ID`, `ENCLAVE_HMAC_KEY` | once the enclave runs | Without them the runner waits on snapshots; giveaways still expire and refund after the 48 h commit window, and draws and payouts still run |
 | `RUNNER_KEY` | no | A `suiprivkey…` to use instead of the volume key |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | no | Operator alerts |
+| `X_BEARER_TOKEN` | for the live feed | Turns on the live activity feed |
+| `LIVE_FEED`, `LIVE_POLL_MS` | no | `off` disables the feed; poll interval (default 60 000 ms) |
+
+## Live activity feed
+
+While a giveaway is open, the runner polls X recent search (`conversation_id:<post> is:reply`, incrementally
+with `since_id`) and runs the rules over everything seen so far with `runFilter` from `@chek/core`, the
+TypeScript port of the enclave's filter that is cross-checked against it. SuiNS names resolve through Sui
+GraphQL, as in the enclave. The rules come from Walrus and must match the on-chain `rules_hash`. Judged Draw
+entries show as "awaiting judge": the AI only runs in the enclave at close. `GET /feed/<campaign id>`
+serves it to the website with CORS; it's public, read-only data about public replies.
+
+It is provisional by design. The enclave's signed snapshot at close is the only entrant list that counts.
+Each reply is read twice (here and by the enclave), so X read costs roughly double; `LIVE_FEED=off` stops it.

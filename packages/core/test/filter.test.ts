@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { validateRules, type RulesV1 } from "../src/index.ts";
-import { MissingVerdict, runFilter, type FilterContext, type Reply, type Verdict } from "./port/filter.ts";
+import { MissingVerdict, runFilter, type FilterContext, type Reply, type Verdict } from "../src/filter.ts";
 
 interface Case {
   name: string; context: FilterContext; rules: RulesV1; names: Record<string, string | null>;

@@ -15,7 +15,24 @@ export interface Reader {
   enclave(id: string): Promise<{ publicKey: string; configVersion: number }>;
   history(campaignId: string): Promise<History>;
   blob(id: string): Promise<Uint8Array>;
+  /** Provisional live entries for an open giveaway (the runner's feed). */
+  liveFeed(id: string): Promise<LiveFeed>;
 }
+
+export interface LiveEntry {
+  reply_id: string;
+  author_id: string;
+  handle: string;
+  created_at_ms: number;
+  address: string | null;
+  via: string | null;
+  status: "eligible" | "judging" | "excluded";
+  code?: string;
+}
+
+export type LiveFeed =
+  | { state: "live"; updated_at: number; closed: boolean; replies_seen: number; eligible: number; entries: LiveEntry[] }
+  | { state: "unavailable"; reason: string };
 
 export interface EnclaveConfigInfo {
   id: string;
@@ -121,5 +138,17 @@ export class ChainReader implements Reader {
 
   blob(id: string) {
     return getBlob(id);
+  }
+
+  async liveFeed(id: string): Promise<LiveFeed> {
+    if (!config.runnerUrl) return { state: "unavailable", reason: "This site isn't connected to a live feed." };
+    try {
+      const r = await fetch(`${config.runnerUrl}/feed/${id}`);
+      const body = (await r.json()) as Record<string, unknown>;
+      if (!r.ok) return { state: "unavailable", reason: r.status === 503 ? "The live feed starts once Chek's X connection is set up." : r.status === 404 ? "Waiting for the first replies to be read." : String(body.error ?? r.status) };
+      return { state: "live", ...(body as Omit<Extract<LiveFeed, { state: "live" }>, "state">) };
+    } catch {
+      return { state: "unavailable", reason: "The live feed can't be reached right now." };
+    }
   }
 }

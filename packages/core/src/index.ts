@@ -8,3 +8,4 @@ export * from "./snapshot.ts";
 export * from "./spike.ts";
 export * from "./verify.ts";
 export * from "./campaign.ts";
+export * from "./filter.ts";

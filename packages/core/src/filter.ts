@@ -1,9 +1,10 @@
 /**
- * Test-only TypeScript port of the enclave's rules filter (enclave/chek-enclave/src/chek-core/src/filter.rs).
- * The filter itself exists once, in Rust (spec section 18); this port exists to cross-check it on
- * recorded fixtures. Keep the two in step.
+ * TypeScript port of the enclave's rules filter (enclave/chek-enclave/src/chek-core/src/filter.rs).
+ * The authoritative filter runs once, in Rust, inside the enclave (spec section 18). This port is
+ * cross-checked against it on recorded fixtures (test/filter.test.ts) and is used only for
+ * *provisional* verdicts: the runner's live feed while a giveaway is open. Keep the two in step.
  */
-import type { RulesV1 } from "../../src/index.ts";
+import type { RulesV1 } from "./rules.ts";
 
 export const DAY_MS = 86_400_000;
 
@@ -43,9 +44,10 @@ export function firstSuiName(text: string): string | null {
   return null;
 }
 
-type Source = { hex: string } | { name: string };
+export type Source = { hex: string } | { name: string };
 
-function check(ctx: FilterContext, rules: RulesV1, r: Reply): Source | string {
+/** One reply against the rules, before duplicate checks: an address source, or the exclusion code. */
+export function checkReply(ctx: FilterContext, rules: RulesV1, r: Reply): Source | string {
   if (r.created_at_ms < ctx.opened_at_ms || r.created_at_ms > ctx.closes_at_ms) return "LATE";
   if (rules.direct_replies_only && r.parent_id !== ctx.post_id) return "NOT_DIRECT";
   if (r.author.id === ctx.post_author_id || rules.exclude_author_ids.includes(r.author.id)) return "EXCLUDED";
@@ -82,7 +84,7 @@ export function runFilter(
   const authors = new Set<string>(), addresses = new Set<string>();
   const eligible: { r: Reply; address: string; name: string | null }[] = [];
   for (const r of read) {
-    const c = check(ctx, rules, r);
+    const c = checkReply(ctx, rules, r);
     if (typeof c === "string") { ex(r, c); continue; }
     let address: string, name: string | null = null;
     if ("hex" in c) address = c.hex;

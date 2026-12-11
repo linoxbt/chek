@@ -158,3 +158,37 @@ test("landing page invites entrants too", async ({ page }) => {
   await page.getByRole("link", { name: /Find a giveaway to enter/ }).click();
   await expect(page).toHaveURL(/\/giveaways\?f=open$/);
 });
+
+// ── Live activity and winner selection ──
+test("live entries: replies arrive while the giveaway is open", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(`/g/${OPEN}?tab=entrants`);
+  await expect(page.getByText(/Provisional: replies checked against the rules/)).toBeVisible();
+  const rows = page.locator(".live-table .live-row");
+  await expect(rows.first()).toBeVisible();
+  const before = await rows.count();
+  await expect.poll(async () => rows.count(), { timeout: 20_000, intervals: [1000] }).toBeGreaterThan(before);
+  await expect(page.getByText("awaiting judge").first()).toBeVisible();
+  await page.getByRole("tab", { name: "Not counted" }).click();
+  await expect(page.locator(".live-row").first()).toContainText(/missing_text|too_young|dup_account|no_address|dup_address/);
+  expect(errors).toEqual([]);
+});
+
+test("summary shows a live ticker that opens the full list", async ({ page }) => {
+  await page.goto(`/g/${OPEN}`);
+  const ticker = page.getByRole("region", { name: "Latest entries" });
+  await expect(ticker).toBeVisible();
+  await ticker.getByRole("button", { name: /See all live entries/ }).click();
+  await expect(page).toHaveURL(/tab=entrants/);
+});
+
+test("how winners are picked is explained to hosts and entrants", async ({ page }) => {
+  await page.goto("/create");
+  const how = page.getByRole("region", { name: "How winners are picked" });
+  await expect(how).toContainText("Sui picks at random");
+  await expect(how).not.toContainText("AI judge");
+  await page.getByRole("radio", { name: /Judged Draw/ }).click();
+  await expect(how).toContainText("AI judge: pass or fail");
+  await page.goto(`/g/${OPEN}`);
+  await expect(page.getByRole("region", { name: "How winners are picked" })).toContainText("draws 3 winners");
+});

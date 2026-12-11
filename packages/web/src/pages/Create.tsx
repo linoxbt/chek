@@ -10,6 +10,7 @@ import { createCoinGiveawayTx, createObjectGiveawayTx } from "../lib/organizer.t
 import { putBlob } from "../lib/walrus.ts";
 import { chainIds, createdCampaignId, fmtSui, parseSui, reader } from "../lib/app.ts";
 import { ErrorBox, Field } from "../components/bits.tsx";
+import { HowPicked } from "../components/HowPicked.tsx";
 
 const toLocalInput = (ms: number) => {
   const d = new Date(ms);
@@ -92,6 +93,8 @@ export function Create() {
           </Field>
         )}
       </fieldset>
+
+      <HowPicked judged={form.mode === "judged"} k={k} compact />
 
       <fieldset>
         <legend>Prize</legend>

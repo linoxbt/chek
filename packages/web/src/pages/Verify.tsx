@@ -10,6 +10,8 @@ import { explorerObj, explorerTx, reader, short, xPost } from "../lib/app.ts";
 import { Copy, modeName, prizeText, StatusBadge, when } from "../components/bits.tsx";
 import { Console } from "../components/Console.tsx";
 import { EnterCard } from "../components/EnterCard.tsx";
+import { HowPicked } from "../components/HowPicked.tsx";
+import { LiveActivity, LiveTicker } from "../components/LiveActivity.tsx";
 import { describeRules } from "../lib/participant.ts";
 import { Dot, StatusWord } from "../components/ui.tsx";
 
@@ -27,7 +29,11 @@ export function Verify() {
   const failed = r.checks.filter((k) => k.state === "fail").length;
   const tabs: { key: TabKey; label: string; count?: string }[] = [
     { key: "summary", label: "Summary" },
-    ...(r.doc ? [{ key: "entrants" as const, label: "Entrants", count: String(r.doc.entrants.length + r.doc.excluded.length) }] : []),
+    ...(r.doc
+      ? [{ key: "entrants" as const, label: "Entrants", count: String(r.doc.entrants.length + r.doc.excluded.length) }]
+      : c.status === Status.OPEN
+        ? [{ key: "entrants" as const, label: "Live entries", count: "live" }]
+        : []),
     { key: "checks", label: "Checks", count: failed ? `${failed} failed` : `${r.checks.filter((k) => k.state === "pass").length}/${r.checks.length}` },
     { key: "details", label: "Details" },
   ];
@@ -66,7 +72,9 @@ export function Verify() {
         {tab === "summary" && (
           <>
             {c.status === Status.OPEN && <EnterCard campaign={c} rules={r.rules} />}
+            {c.status === Status.OPEN && <LiveTicker campaignId={c.id} onOpen={() => setParams({ tab: "entrants" }, { replace: true })} />}
             <Console report={r} chrome={false} />
+            {(c.status === Status.OPEN || c.status === Status.DRAFT) && <HowPicked judged={c.mode === Mode.JUDGED} k={c.k} compact />}
             <div className="two">
               {r.doc && <Lookup report={r} />}
               {r.winners.length > 0 && (
@@ -91,6 +99,7 @@ export function Verify() {
         )}
 
         {tab === "entrants" && r.doc && <Entrants report={r} />}
+        {tab === "entrants" && !r.doc && c.status === Status.OPEN && <LiveActivity campaignId={c.id} />}
 
         {tab === "checks" && (
           <section>

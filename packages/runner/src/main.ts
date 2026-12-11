@@ -6,6 +6,7 @@ import { GrpcChain, HttpEnclave, OperatorAlerts, WalrusHttp } from "./adapters.t
 import { loadConfig } from "./config.ts";
 import { Runner } from "./runner.ts";
 import { FileState } from "./state.ts";
+import { GraphqlNames, LiveFeed, rulesFromBlob, XHttpRecent } from "./live.ts";
 
 const cfg = loadConfig();
 const client = new SuiGrpcClient({ network: cfg.network, baseUrl: cfg.suiGrpcUrl });
@@ -20,14 +21,37 @@ function loadSigner(): Ed25519Keypair {
 }
 const signer = loadSigner();
 const alerts = new OperatorAlerts(cfg.telegram);
+const walrus = new WalrusHttp(cfg.walrusPublisher, cfg.walrusAggregator, cfg.walrusEpochs);
+const chain = new GrpcChain(client, cfg.packageId, signer);
+const stateFile = new FileState(cfg.stateFile);
 const runner = new Runner(
-  new GrpcChain(client, cfg.packageId, signer),
+  chain,
   cfg.enclave ? new HttpEnclave(cfg.enclave.url, cfg.enclave.hmacKey) : null,
-  new WalrusHttp(cfg.walrusPublisher, cfg.walrusAggregator, cfg.walrusEpochs),
+  walrus,
   alerts,
-  new FileState(cfg.stateFile),
+  stateFile,
   { ids: { packageId: cfg.packageId, enclaveId: cfg.enclave?.id ?? "" } },
 );
+
+const live = cfg.live
+  ? new LiveFeed(
+      { x: new XHttpRecent(cfg.live.xBearer), names: new GraphqlNames(cfg.live.graphqlUrl), campaign: (id) => chain.campaign(id), rules: rulesFromBlob((b) => walrus.get(b)) },
+      cfg.stateFile.replace(/[^/]*$/, "") + "live-feed.json",
+    )
+  : null;
+let liveErrors: string[] = [];
+
+async function liveLoop() {
+  if (!live) return;
+  try {
+    const s = stateFile.load();
+    liveErrors = await live.tick(s.campaigns.filter((id) => !s.done.includes(id)));
+    for (const e of liveErrors) console.error(`[live] ${e}`);
+  } catch (e) {
+    console.error(`[live] ${e instanceof Error ? e.message : String(e)}`);
+  }
+  setTimeout(liveLoop, cfg.live!.pollMs);
+}
 
 let lastTick = 0;
 let lastTickError: string | null = null;
@@ -44,14 +68,29 @@ async function loop() {
   setTimeout(loop, cfg.pollMs);
 }
 
-// /health for the platform; /status for the operator (no secrets in either).
-createServer((req, res) => {
-  const body =
-    req.url === "/status"
-      ? { network: cfg.network, packageId: cfg.packageId, signer: signer.toSuiAddress(), enclave: cfg.enclave ? cfg.enclave.id : null, lastTick, lastTickError, campaigns: Object.fromEntries(runner.view) }
-      : { ok: lastTickError === null, lastTick };
-  res.writeHead(req.url === "/status" || req.url === "/health" ? 200 : 404, { "content-type": "application/json" });
+// /health for the platform; /status for the operator; /feed/<campaign id> for the website (public, read-only).
+// None of them include secrets.
+const json = (res: import("node:http").ServerResponse, code: number, body: unknown, cors = false) => {
+  res.writeHead(code, { "content-type": "application/json", ...(cors ? { "access-control-allow-origin": "*", "cache-control": "public, max-age=5" } : {}) });
   res.end(JSON.stringify(body, (_, v) => (typeof v === "bigint" ? v.toString() : v)));
-}).listen(cfg.port, () => console.log(`runner ${signer.toSuiAddress()} on ${cfg.network}${cfg.enclave ? "" : " (no enclave: snapshots wait)"}, status on :${cfg.port}`));
+};
+createServer((req, res) => {
+  const url = req.url ?? "/";
+  if (url === "/health") return json(res, 200, { ok: lastTickError === null, lastTick });
+  if (url === "/status")
+    return json(res, 200, { network: cfg.network, packageId: cfg.packageId, signer: signer.toSuiAddress(), enclave: cfg.enclave ? cfg.enclave.id : null, liveFeed: !!live, liveErrors, lastTick, lastTickError, campaigns: Object.fromEntries(runner.view) });
+  const m = /^\/feed\/(0x[0-9a-f]{64})\/?$/.exec(url);
+  if (m) {
+    if (!live) return json(res, 503, { error: "live feed is off (no X token configured)" }, true);
+    live
+      .view(m[1]!)
+      .then((v) => (v ? json(res, 200, v, true) : json(res, 404, { error: "no live feed for this giveaway yet" }, true)))
+      .catch((e) => json(res, 500, { error: e instanceof Error ? e.message : String(e) }, true));
+    return;
+  }
+  json(res, 404, { error: "not found" });
+}).listen(cfg.port, () => console.log(`runner ${signer.toSuiAddress()} on ${cfg.network}${cfg.enclave ? "" : " (no enclave: snapshots wait)"}${live ? ", live feed on" : ""}, status on :${cfg.port}`));
 
 void loop();
+void liveLoop();
+

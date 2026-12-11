@@ -13,6 +13,8 @@ export interface WebConfig {
   demo: boolean;
   /** The build knows a deployed package, so live mode is available. */
   canGoLive: boolean;
+  /** Runner base URL, for the live activity feed. Empty: no live feed. */
+  runnerUrl: string;
   /** Google sign-in through Enoki (FR19): both set, or Google login stays off. Public values, not secrets. */
   enokiApiKey: string;
   googleClientId: string;
@@ -60,6 +62,7 @@ export const config: WebConfig = {
   walrusEpochs: Number(env.VITE_WALRUS_EPOCHS ?? 53),
   canGoLive: !!env.VITE_PACKAGE_ID,
   demo: env.VITE_DEMO === "1" || !env.VITE_PACKAGE_ID || demoChosen(),
+  runnerUrl: (env.VITE_RUNNER_URL ?? "").replace(/\/$/, ""),
   enokiApiKey: env.VITE_ENOKI_API_KEY ?? "",
   googleClientId: env.VITE_GOOGLE_CLIENT_ID ?? "",
   linkOrigin: env.VITE_LINK_ORIGIN ?? "https://chek.app",

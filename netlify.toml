@@ -10,6 +10,7 @@
   VITE_PACKAGE_ID = "0x88038e199b9b1490e863ba2bf8441ee0efdf0a53affeb6cf2edfaaa3cc607c06"
   VITE_CONFIG_ID = "0x40dab417148c688e17bfcd079a606efca1f31ed7c0f1d5cf4ddbd0421b6b79aa"
   VITE_ENCLAVE_CONFIG_ID = "0x72166e535efac05c7904ed682a2cb08294d990d2dc730380553acb9ea4da1e84"
+  VITE_RUNNER_URL = "https://runner-production-7a6a3ecb.up.railway.app"
 
 # Client-side routes (/g/:id, /create, /mine)
 [[redirects]]

@@ -5,7 +5,7 @@
  */
 import fixture from "../../../../fixtures/snapshot-e2e.json";
 import { blake2b256, PRIZE_COIN, Status, toHex, type Campaign } from "@chek/core";
-import type { EnclaveConfigInfo, History, Reader } from "./reader.ts";
+import type { EnclaveConfigInfo, History, LiveEntry, LiveFeed, Reader } from "./reader.ts";
 
 const enc = new TextEncoder();
 const r = fixture.request;
@@ -59,6 +59,24 @@ const open: Campaign = { ...settled, id: "0x" + "be".repeat(32), status: Status.
 const draft: Campaign = { ...open, id: "0x" + "d4".repeat(32), status: Status.DRAFT, postId: "0", openedAt: 0, createdAt: Date.now() - 5 * 60_000 };
 const all = [draft, open, settled];
 
+/** A scripted stream of replies to the open demo giveaway, revealed a few seconds apart from page load. */
+const T0 = Date.now();
+const SCRIPT: Omit<LiveEntry, "created_at_ms" | "reply_id" | "author_id">[] = [
+  { handle: "frostbyte", address: "0x" + "1a".repeat(32), via: "hex", status: "judging" },
+  { handle: "moonwalker", address: null, via: null, status: "excluded", code: "MISSING_TEXT" },
+  { handle: "yetifan", address: "0x" + "2b".repeat(32), via: "suins:yetifan.sui", status: "judging" },
+  { handle: "newacct_22", address: null, via: null, status: "excluded", code: "TOO_YOUNG" },
+  { handle: "snowpaw", address: "0x" + "3c".repeat(32), via: "hex", status: "judging" },
+  { handle: "frostbyte", address: null, via: null, status: "excluded", code: "DUP_ACCOUNT" },
+  { handle: "alpine_ada", address: "0x" + "4d".repeat(32), via: "hex", status: "judging" },
+  { handle: "lurker", address: null, via: null, status: "excluded", code: "NO_ADDRESS" },
+  { handle: "glacier", address: "0x" + "5e".repeat(32), via: "suins:glacier.sui", status: "judging" },
+  { handle: "copycat", address: null, via: null, status: "excluded", code: "DUP_ADDRESS" },
+  { handle: "summit", address: "0x" + "6f".repeat(32), via: "hex", status: "judging" },
+  { handle: "avalanche", address: "0x" + "70".repeat(32), via: "hex", status: "judging" },
+];
+const EVERY_MS = 4000;
+
 export class DemoReader implements Reader {
   campaigns = async () => all;
   async campaign(id: string) {
@@ -77,6 +95,18 @@ export class DemoReader implements Reader {
       drawnDigest: "DemoDraw222",
       payouts: settled.winners.map((i, rank) => ({ rank, to: doc.entrants[i]!.address, amount: "150000000000", objectId: null, digest: `DemoPay${rank}` })),
     };
+  }
+  async liveFeed(id: string): Promise<LiveFeed> {
+    if (id !== open.id) return { state: "unavailable", reason: "The live feed is for open giveaways." };
+    const shown = Math.min(SCRIPT.length, 3 + Math.floor((Date.now() - T0) / EVERY_MS));
+    const base = Date.now() - 3 * 3600_000;
+    const entries: LiveEntry[] = SCRIPT.slice(0, shown).map((e, k) => ({
+      ...e,
+      reply_id: String(1994000000000001000n + BigInt(k)),
+      author_id: String(5000 + k),
+      created_at_ms: k < 3 ? base + k * 1800_000 : T0 + (k - 3) * EVERY_MS,
+    }));
+    return { state: "live", updated_at: Date.now(), closed: false, replies_seen: entries.length, eligible: entries.filter((e) => e.status !== "excluded").length, entries: entries.reverse() };
   }
   async blob(id: string) {
     if (id === DEMO_RULES_BLOB) return enc.encode(r.rules_json);
