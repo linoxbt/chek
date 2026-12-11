@@ -19,8 +19,8 @@ The full design is in the Chek Build Specification v1.0.
 | 3. Snapshot engine | 3–9 Dec | Code complete and tested with mocks ([API](docs/snapshot-api.md)); live run needs the Phase 2 enclave and API accounts |
 | 4. Runner | 6–11 Dec | Code complete, tested with fakes ([docs](docs/runner.md)); live run needs Testnet deploy and enclave |
 | 5. Judged Draw and web app | 10–14 Dec | Web app and Verify page done, tested on demo data at 375 px and desktop ([docs](docs/web.md)); live use needs the Testnet deploy |
-| 6. Testnet hardening | 12–16 Dec | Not started |
-| 7. Mainnet and submission | 16–28 Dec | Not started |
+| 6. Testnet hardening | 12–16 Dec | Contract, runner and website live on Testnet ([deploy/testnet.json](deploy/testnet.json)); live activity feed and participant pages built; waits on the enclave for end-to-end draws |
+| 7. Mainnet and submission | 16–28 Dec | Ready to publish once funded: Walrus write path through the runner, Mainnet enclave build flag, [runbook](docs/mainnet.md) |
 
 ## Repository layout
 

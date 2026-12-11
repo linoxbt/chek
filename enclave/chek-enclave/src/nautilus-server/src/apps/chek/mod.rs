@@ -28,8 +28,12 @@ pub const X_API: &str = "https://api.x.com";
 pub const ANTHROPIC_API: &str = "https://api.anthropic.com";
 pub const ANTHROPIC_VERSION: &str = "2026-10-21";
 /// Sui full node used for SuiNS lookups (Testnet build).
-/// Sui GraphQL, for SuiNS lookups (public full nodes no longer serve JSON-RPC).
+/// Sui GraphQL, for SuiNS lookups (public full nodes no longer serve JSON-RPC). Chosen at build time: a
+/// Mainnet enclave is a different image with different PCRs.
+#[cfg(not(feature = "mainnet"))]
 pub const SUI_GRAPHQL: &str = "https://graphql.testnet.sui.io/graphql";
+#[cfg(feature = "mainnet")]
+pub const SUI_GRAPHQL: &str = "https://graphql.mainnet.sui.io/graphql";
 
 const ATTEMPTS: u32 = 5;
 const BACKOFF_BASE: Duration = Duration::from_millis(500);

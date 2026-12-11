@@ -36,4 +36,6 @@ bytes = "1"
 hex = "0.4"
 
 [features]
+# Build for Sui Mainnet (SuiNS through graphql.mainnet.sui.io). The image, and so its PCRs, differ per network.
+mainnet = []
 chek = []

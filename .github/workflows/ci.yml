@@ -75,6 +75,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --features chek --all-targets -- -D warnings
       - run: cargo test --locked --features chek
+      - run: cargo check --locked --features chek,mainnet
 
   move:
     runs-on: ubuntu-latest

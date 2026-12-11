@@ -5,3 +5,4 @@ endpoints:
   - pbs.twimg.com
   - api.anthropic.com
   - graphql.testnet.sui.io
+  - graphql.mainnet.sui.io

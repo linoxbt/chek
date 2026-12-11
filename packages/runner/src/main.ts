@@ -7,6 +7,7 @@ import { loadConfig } from "./config.ts";
 import { Runner } from "./runner.ts";
 import { FileState } from "./state.ts";
 import { GraphqlNames, LiveFeed, rulesFromBlob, XHttpRecent } from "./live.ts";
+import { MAX_RULES_BYTES, RulesUploader } from "./rules-upload.ts";
 
 const cfg = loadConfig();
 const client = new SuiGrpcClient({ network: cfg.network, baseUrl: cfg.suiGrpcUrl });
@@ -40,6 +41,8 @@ const live = cfg.live
     )
   : null;
 let liveErrors: string[] = [];
+const uploader = new RulesUploader(walrus);
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "content-type" };
 
 async function liveLoop() {
   if (!live) return;
@@ -71,11 +74,31 @@ async function loop() {
 // /health for the platform; /status for the operator; /feed/<campaign id> for the website (public, read-only).
 // None of them include secrets.
 const json = (res: import("node:http").ServerResponse, code: number, body: unknown, cors = false) => {
-  res.writeHead(code, { "content-type": "application/json", ...(cors ? { "access-control-allow-origin": "*", "cache-control": "public, max-age=5" } : {}) });
+  res.writeHead(code, { "content-type": "application/json", ...(cors ? { ...CORS, "cache-control": "public, max-age=5" } : {}) });
   res.end(JSON.stringify(body, (_, v) => (typeof v === "bigint" ? v.toString() : v)));
 };
 createServer((req, res) => {
   const url = req.url ?? "/";
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, { ...CORS, "access-control-max-age": "86400" });
+    return res.end();
+  }
+  if (url === "/rules" && req.method === "POST") {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size <= MAX_RULES_BYTES + 1) chunks.push(c);
+    });
+    req.on("end", () => {
+      const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",")[0]!.trim();
+      uploader
+        .upload(ip, new Uint8Array(Buffer.concat(chunks)))
+        .then((r) => json(res, r.status, r.body, true))
+        .catch((e) => json(res, 500, { error: e instanceof Error ? e.message : String(e) }, true));
+    });
+    return;
+  }
   if (url === "/health") return json(res, 200, { ok: lastTickError === null, lastTick });
   if (url === "/status")
     return json(res, 200, { network: cfg.network, packageId: cfg.packageId, signer: signer.toSuiAddress(), enclave: cfg.enclave ? cfg.enclave.id : null, liveFeed: !!live, liveErrors, lastTick, lastTickError, campaigns: Object.fromEntries(runner.view) });

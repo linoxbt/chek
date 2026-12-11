@@ -101,3 +101,10 @@ serves it to the website with CORS; it's public, read-only data about public rep
 
 It is provisional by design. The enclave's signed snapshot at close is the only entrant list that counts.
 Each reply is read twice (here and by the enclave), so X read costs roughly double; `LIVE_FEED=off` stops it.
+
+## Rules uploads
+
+`POST /rules` stores a giveaway's rules on Walrus for the website, so organizers need no WAL and no publisher
+of their own (Mainnet has no public publisher). It accepts only a canonical RulesV1 document under 8 KB,
+rate-limited per IP (30 per hour), and returns `{ blobId, rulesHash }`. On Mainnet, point `WALRUS_PUBLISHER`
+at a private publisher service (docs/mainnet.md).
