@@ -890,6 +890,7 @@ fun sponsorship_closes_with_entries() {
 fun sponsors_are_set_in_the_draft() {
     let (mut sc, clock) = begin();
     let (mut c, cap) = draft(&mut sc, &clock, DRAW, 1, COIN);
+    fund(&mut sc, &mut c, &cap, 100);
     campaign::open_entries(&mut c, &cap, &clock);
     campaign::allow_sponsors(&mut c, &cap, 1);
     abort 0
