@@ -228,3 +228,35 @@ test("admin page explains it needs a live network in demo mode", async ({ page }
   await page.goto("/admin");
   await expect(page.getByText("Admin tools work on a live network")).toBeVisible();
 });
+
+test("proof, judges, break-it and try pages render with no errors", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/proof");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Proof");
+  await expect(page.locator(".lg-row:not(.lg-head)").first()).toBeVisible();
+  await page.getByRole("tab", { name: /Sponsors/ }).click();
+  await expect(page.locator(".lg-row:not(.lg-head)")).toHaveCount(2);
+  await noSidewaysScroll(page);
+
+  await page.goto("/judges");
+  await expect(page.locator(".tour > li")).toHaveCount(4);
+  await noSidewaysScroll(page);
+
+  await page.goto("/break-it");
+  await expect(page.locator(".attack")).toHaveCount(11);
+  await noSidewaysScroll(page);
+
+  await page.goto("/try");
+  await expect(page.getByRole("heading", { name: "Live on Testnet only" })).toBeVisible();
+  await noSidewaysScroll(page);
+  expect(errors).toEqual([]);
+});
+
+test("sponsors and the prize badge show on a sponsored giveaway", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(`/g/${"0x" + "0c".repeat(32)}`);
+  await expect(page.locator(".sponsor-list li")).toHaveCount(2);
+  await page.goto(`/g/${"0x" + "0c".repeat(32)}?tab=details`);
+  await expect(page.locator(".badge-card")).toBeVisible();
+  expect(errors).toEqual([]);
+});

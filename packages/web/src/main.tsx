@@ -14,6 +14,10 @@ const Post = lazy(() => import("./pages/Post.tsx").then((m) => ({ default: m.Pos
 const Verify = lazy(() => import("./pages/Verify.tsx").then((m) => ({ default: m.Verify })));
 const Entries = lazy(() => import("./pages/Entries.tsx").then((m) => ({ default: m.Entries })));
 const Admin = lazy(() => import("./pages/Admin.tsx").then((m) => ({ default: m.Admin })));
+const Proof = lazy(() => import("./pages/Proof.tsx").then((m) => ({ default: m.Proof })));
+const Try = lazy(() => import("./pages/Try.tsx").then((m) => ({ default: m.Try })));
+const Judges = lazy(() => import("./pages/Judges.tsx").then((m) => ({ default: m.Judges })));
+const BreakIt = lazy(() => import("./pages/BreakIt.tsx").then((m) => ({ default: m.BreakIt })));
 const Mine = lazy(() => import("./pages/Mine.tsx").then((m) => ({ default: m.Mine })));
 import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource-variable/jetbrains-mono";
@@ -30,6 +34,10 @@ const router = createBrowserRouter([
       { path: "/mine", element: <Page><Mine /></Page> },
       { path: "/entries", element: <Page><Entries /></Page> },
       { path: "/admin", element: <Page><Admin /></Page> },
+      { path: "/proof", element: <Page><Proof /></Page> },
+      { path: "/try", element: <Page><Try /></Page> },
+      { path: "/judges", element: <Page><Judges /></Page> },
+      { path: "/break-it", element: <Page><BreakIt /></Page> },
       // Public giveaway links (/g/<id>) are what organizers post and the enclave checks for: keep this path.
       { path: "/g/:id", element: <Page><Verify /></Page> },
       { path: "/g/:id/post", element: <Page><Post /></Page> },

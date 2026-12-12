@@ -39,7 +39,7 @@ export const LIMITS = {
   K_MIN: 1,
   K_MAX: 100,
   /** closes_at must be at least this far after creation. */
-  CLOSE_MIN_MS: 10 * 60 * 1000,
+  CLOSE_MIN_MS: 60 * 1000,
   /** closes_at must be at most this far after creation. */
   CLOSE_MAX_MS: 30 * 24 * 60 * 60 * 1000,
   MAX_ENTRANTS_CEILING: 5_000,

@@ -37,6 +37,8 @@ export function Create() {
   const [coinType, setCoinType] = useState("");
   const [coinMin, setCoinMin] = useState("");
   const [deposit, setDeposit] = useState("");
+  const [sponsorsOn, setSponsorsOn] = useState(false);
+  const [sponsorMin, setSponsorMin] = useState("0.1");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const set = <K extends keyof RulesForm>(key: K, v: RulesForm[K]) => setForm((f) => ({ ...f, [key]: v }));
@@ -47,6 +49,7 @@ export function Create() {
   const extraTypes = nftTypes.split(/[\s,]+/).map((t) => t.trim()).filter(Boolean);
   const objectTypes = [...new Set([...(needSuins ? [suinsType] : []), ...extraTypes])];
   const depositMist = deposit.trim() ? parseSui(deposit) : 0n;
+  const sponsorMinMist = sponsorsOn ? parseSui(sponsorMin) : null;
   const coinMinUnits = coinMin.trim() && /^\d+$/.test(coinMin.trim()) ? BigInt(coinMin.trim()) : null;
   const closesAt = new Date(closes).getTime();
   const mist = parseSui(amount);
@@ -55,9 +58,10 @@ export function Create() {
   if (!built.ok) problems.push(...built.errors);
   if (!(k >= LIMITS.K_MIN && k <= LIMITS.K_MAX && Number.isInteger(k))) problems.push(`Winners must be a whole number from ${LIMITS.K_MIN} to ${LIMITS.K_MAX}.`);
   const now = Date.now();
-  if (!(closesAt >= now + LIMITS.CLOSE_MIN_MS + 5 * 60_000)) problems.push("Close time must be at least 15 minutes from now.");
+  if (!(closesAt >= now + LIMITS.CLOSE_MIN_MS + 5 * 60_000)) problems.push("Close time must be at least 6 minutes from now.");
   if (!(closesAt <= now + LIMITS.CLOSE_MAX_MS - 5 * 60_000)) problems.push("Close time must be within 30 days.");
   if (prizeKind === "coin" && (mist === null || mist < BigInt(k))) problems.push("Enter the SUI prize amount (it is split evenly between the winners).");
+  if (prizeKind === "coin" && sponsorsOn && (sponsorMinMist === null || sponsorMinMist <= 0n)) problems.push("Enter the smallest amount a sponsor can add, in SUI.");
   if (prizeKind === "objects" && ids.length !== k) problems.push(`List exactly ${k} object IDs, one per winner, in rank order.`);
   if (prizeKind === "objects" && !/^0x[0-9a-fA-F]+::\w+::\w+/.test(objectType)) problems.push("Enter the object type, like 0x…::module::Name.");
   if (onchain) {
@@ -85,6 +89,7 @@ export function Create() {
         onchain: onchain
           ? { depositMist: depositMist ?? 0n, objectTypes, coin: coinType.trim() && coinMinUnits ? { type: coinType.trim(), min: coinMinUnits } : null }
           : undefined,
+        sponsorMin: prizeKind === "coin" && sponsorsOn ? (sponsorMinMist ?? undefined) : undefined,
       } as const;
       const tx = prizeKind === "coin" ? createCoinGiveawayTx(chainIds, p, "0x2::sui::SUI", mist!) : createObjectGiveawayTx(chainIds, p, objectType.trim(), ids);
       setBusy("Confirm in your wallet…");
@@ -155,7 +160,24 @@ export function Create() {
           <Field label="Total prize (SUI)" hint={mist !== null && k > 0 ? `Each winner gets about ${fmtSui(mist / BigInt(k))} SUI.` : undefined}>
             <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
           </Field>
-        ) : (
+        ) : null}
+        {prizeKind === "coin" && (
+          <div className="sponsor-opt">
+            <label className="check">
+              <input type="checkbox" checked={sponsorsOn} onChange={(e) => setSponsorsOn(e.target.checked)} />
+              <span>
+                <strong>Let others add to the prize</strong>
+                <span className="dim small"> Anyone can top up the pool until entries close. If the giveaway is refunded, each sponsor gets back exactly what they gave; otherwise it all goes to the winners.</span>
+              </span>
+            </label>
+            {sponsorsOn && (
+              <Field label="Smallest sponsorship (SUI)" hint="Stops dust: at most 50 sponsors per giveaway.">
+                <input inputMode="decimal" value={sponsorMin} onChange={(e) => setSponsorMin(e.target.value)} />
+              </Field>
+            )}
+          </div>
+        )}
+        {prizeKind === "coin" ? null : (
           <>
             <Field label="Object type">
               <input value={objectType} onChange={(e) => setObjectType(e.target.value)} placeholder="0x…::nft::Nft" className="mono" />

@@ -3,6 +3,7 @@ import { SuiGrpcClient } from "@mysten/sui/grpc";
 import { EnclaveBcs, fromHex, parseCampaign, toHex, type Campaign } from "@chek/core";
 import { config } from "./config.ts";
 import { getBlob } from "./walrus.ts";
+import { ledgerRow, type LedgerRow } from "./ledger.ts";
 
 /** Everything the pages read. The Verify page uses only the chain and Walrus (NFR8). */
 export interface Reader {
@@ -24,6 +25,8 @@ export interface Reader {
   coinDecimals(coinType: string): Promise<number>;
   /** Provisional live entries for an open giveaway (the runner's feed). */
   liveFeed(id: string): Promise<LiveFeed>;
+  /** The latest Chek events across every giveaway, newest first. */
+  ledger(limit: number): Promise<LedgerRow[]>;
 }
 
 export interface LiveEntry {
@@ -167,6 +170,18 @@ export class ChainReader implements Reader {
     const { coinMetadata } = await this.client.getCoinMetadata({ coinType });
     if (!coinMetadata) throw new Error(`No coin metadata for ${coinType}`);
     return coinMetadata.decimals;
+  }
+
+  async ledger(limit: number): Promise<LedgerRow[]> {
+    const out: LedgerRow[] = [];
+    let before: string | null = null;
+    while (out.length < limit) {
+      const page: Awaited<ReturnType<SuiGrpcClient["listEvents"]>> = await this.client.listEvents({ filter: { emitModule: `${this.pkg}::campaign` }, order: "descending", ...(before ? { before } : {}), limit: 50 });
+      out.push(...page.events.map((e) => ledgerRow({ eventType: e.eventType, bcs: e.bcs, sender: e.sender, transactionDigest: e.transactionDigest, checkpoint: e.checkpoint })));
+      if (!page.hasNextPage || !page.endCursor) break;
+      before = page.endCursor;
+    }
+    return out.slice(0, limit);
   }
 
   async liveFeed(id: string): Promise<LiveFeed> {

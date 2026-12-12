@@ -8,6 +8,10 @@ import { Runner } from "./runner.ts";
 import { FileState } from "./state.ts";
 import { GraphqlNames, LiveFeed, rulesFromBlob, XHttpRecent } from "./live.ts";
 import { MAX_RULES_BYTES, RulesUploader } from "./rules-upload.ts";
+import { badgeSvg, badgeText } from "@chek/core";
+import { DEFAULT_TRY, TRY_RULES_TEXT, TryDemo } from "./try.ts";
+import type { Keypair } from "@mysten/sui/cryptography";
+import type { Transaction } from "@mysten/sui/transactions";
 
 const cfg = loadConfig();
 const client = new SuiGrpcClient({ network: cfg.network, baseUrl: cfg.suiGrpcUrl });
@@ -43,6 +47,45 @@ const live = cfg.live
   : null;
 let liveErrors: string[] = [];
 const uploader = new RulesUploader(walrus);
+
+/** A second runner-held key: the payout address of the second house ticket in "try a real draw". */
+function houseKey(): Ed25519Keypair {
+  const file = cfg.keyFile.replace(/[^/]*$/, "") + "house.key";
+  if (existsSync(file)) return Ed25519Keypair.fromSecretKey(readFileSync(file, "utf8").trim());
+  const kp = new Ed25519Keypair();
+  writeFileSync(file, kp.getSecretKey(), { mode: 0o600 });
+  return kp;
+}
+/** Runs `tx` with the runner paying gas; with `as`, `as` is the sender and both sign (a sponsored transaction). */
+async function runTx(tx: Transaction, as?: Keypair) {
+  let result;
+  if (as) {
+    tx.setGasOwner(signer.toSuiAddress());
+    const bytes = await tx.build({ client });
+    const [a, b] = await Promise.all([as.signTransaction(bytes), signer.signTransaction(bytes)]);
+    result = await client.executeTransaction({ transaction: bytes, signatures: [a.signature, b.signature], include: { effects: true } });
+  } else {
+    result = await client.signAndExecuteTransaction({ transaction: tx, signer, include: { effects: true } });
+  }
+  if (result.$kind === "FailedTransaction") throw new Error(result.FailedTransaction.status.error?.message ?? "transaction failed");
+  await client.waitForTransaction({ result });
+  const created = result.Transaction.effects?.changedObjects.find((o) => o.idOperation === "Created" && o.outputOwner?.$kind === "Shared");
+  return { digest: result.Transaction.digest, createdShared: created?.objectId ?? null };
+}
+let tryRulesBlob: string | null = null;
+const tryDemo = cfg.tryDemo
+  ? new TryDemo(
+      { packageId: cfg.packageId, configId: cfg.tryDemo.configId, enclaveConfigId: cfg.tryDemo.enclaveConfigId },
+      {
+        now: () => Date.now(),
+        run: runTx,
+        rulesBlob: async () => (tryRulesBlob ??= await walrus.put(new TextEncoder().encode(TRY_RULES_TEXT))),
+        runnerAddress: signer.toSuiAddress(),
+        houseAddress: houseKey().toSuiAddress(),
+      },
+      { ...DEFAULT_TRY, globalPerDay: cfg.tryDemo.globalPerDay },
+    )
+  : null;
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "content-type" };
 
 async function liveLoop() {
@@ -62,6 +105,8 @@ let lastTickError: string | null = null;
 
 async function loop() {
   try {
+    // Sequential with the runner's own transactions, so the two never spend the same gas coin at once.
+    if (tryDemo) await tryDemo.step();
     await runner.tick();
     lastTickError = null;
   } catch (e) {
@@ -70,6 +115,28 @@ async function loop() {
   }
   lastTick = Date.now();
   setTimeout(loop, cfg.pollMs);
+}
+
+/** Badge images, cached for 30 s so a busy README doesn't turn into chain reads. */
+const badgeCache = new Map<string, { at: number; svg: string }>();
+const coinCache = new Map<string, { symbol: string; decimals: number }>();
+async function coinInfo(coinType: string) {
+  if (coinType.endsWith("::sui::SUI")) return { symbol: "SUI", decimals: 9 };
+  const hit = coinCache.get(coinType);
+  if (hit) return hit;
+  const { coinMetadata } = await client.getCoinMetadata({ coinType });
+  const info = { symbol: coinMetadata?.symbol ?? coinType.split("::").at(-1)!, decimals: coinMetadata?.decimals ?? 0 };
+  coinCache.set(coinType, info);
+  return info;
+}
+async function badge(id: string): Promise<string> {
+  const hit = badgeCache.get(id);
+  if (hit && Date.now() - hit.at < 30_000) return hit.svg;
+  const c = await chain.campaign(id);
+  const svg = badgeSvg(badgeText(c, Date.now(), await coinInfo(c.coinType)));
+  badgeCache.set(id, { at: Date.now(), svg });
+  if (badgeCache.size > 1000) badgeCache.delete(badgeCache.keys().next().value!);
+  return svg;
 }
 
 // /health for the platform; /status for the operator; /feed/<campaign id> for the website (public, read-only).
@@ -100,9 +167,45 @@ createServer((req, res) => {
     });
     return;
   }
+  if (url === "/try" && req.method === "POST") {
+    if (!tryDemo) return json(res, 503, { error: "Try-it is off on this runner." }, true);
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size <= 1024) chunks.push(c);
+    });
+    req.on("end", () => {
+      const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",")[0]!.trim();
+      let address = "";
+      try {
+        address = String((JSON.parse(Buffer.concat(chunks).toString("utf8")) as { address?: unknown }).address ?? "");
+      } catch {
+        /* falls through to the address check */
+      }
+      const r = tryDemo.request(address, ip);
+      json(res, r.status, "job" in r ? r.job : { error: r.error }, true);
+    });
+    return;
+  }
+  const tj = /^\/try\/([0-9a-f-]{36})\/?$/.exec(url);
+  if (tj) {
+    const job = tryDemo?.job(tj[1]!);
+    return job ? json(res, 200, job, true) : json(res, 404, { error: "no such draw" }, true);
+  }
   if (url === "/health") return json(res, 200, { ok: lastTickError === null, lastTick });
   if (url === "/status")
-    return json(res, 200, { network: cfg.network, packageId: cfg.packageId, signer: signer.toSuiAddress(), enclave: cfg.enclave ? cfg.enclave.id : null, liveFeed: !!live, liveErrors, lastTick, lastTickError, campaigns: Object.fromEntries(runner.view) });
+    return json(res, 200, { network: cfg.network, packageId: cfg.packageId, signer: signer.toSuiAddress(), enclave: cfg.enclave ? cfg.enclave.id : null, liveFeed: !!live, tryDemo: !!tryDemo, liveErrors, lastTick, lastTickError, campaigns: Object.fromEntries(runner.view) });
+  const b = /^\/badge\/(0x[0-9a-f]{64})(\.svg)?\/?$/.exec(url);
+  if (b) {
+    badge(b[1]!)
+      .then((svg) => {
+        res.writeHead(200, { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=60", ...CORS });
+        res.end(svg);
+      })
+      .catch(() => json(res, 404, { error: "no such giveaway" }, true));
+    return;
+  }
   const m = /^\/feed\/(0x[0-9a-f]{64})\/?$/.exec(url);
   if (m) {
     if (!live) return json(res, 503, { error: "live feed is off (no X token configured)" }, true);

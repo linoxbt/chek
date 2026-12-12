@@ -17,6 +17,8 @@ export interface Config {
   telegram?: { token: string; chatId: string };
   /** Live activity feed: on when an X bearer token is set, unless LIVE_FEED=off. */
   live: { xBearer: string; pollMs: number; graphqlUrl: string } | null;
+  /** "Try a real draw": on Testnet when CONFIG_ID and ENCLAVE_CONFIG_ID are set, unless TRY_DEMO=off. */
+  tryDemo: { configId: string; enclaveConfigId: string; globalPerDay: number } | null;
 }
 
 const DEFAULTS = {
@@ -57,6 +59,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     live:
       env.X_BEARER_TOKEN && env.LIVE_FEED !== "off"
         ? { xBearer: env.X_BEARER_TOKEN, pollMs: Number(env.LIVE_POLL_MS ?? 3_600_000), graphqlUrl: env.SUI_GRAPHQL_URL ?? `https://graphql.${network}.sui.io/graphql` }
+        : null,
+    tryDemo:
+      network === "testnet" && env.CONFIG_ID && env.ENCLAVE_CONFIG_ID && env.TRY_DEMO !== "off"
+        ? { configId: env.CONFIG_ID, enclaveConfigId: env.ENCLAVE_CONFIG_ID, globalPerDay: Number(env.TRY_DAILY ?? 20) }
         : null,
   };
 }

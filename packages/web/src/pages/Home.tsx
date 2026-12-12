@@ -155,6 +155,7 @@ export function Home() {
           <div className="actions">
             <Link className="btn coral" to="/app">Launch app <span aria-hidden>→</span></Link>
             {featured ? <Link className="btn dark" to={`/g/${featured.id}`}>Verify a draw</Link> : sample.data && <a className="btn dark" href={`/g/${sample.data.id}?demo=1`}>Verify a sample draw</a>}
+            <Link className="btn dark" to="/try">Try a real draw, no wallet</Link>
           </div>
         </div>
       </section>
@@ -279,7 +280,8 @@ export function Home() {
           <p className="lede">Set it up in a few minutes and lock the prize with one signature. The checks take care of the rest.</p>
           <div className="actions">
             <Link className="btn coral" to="/create">Create a giveaway <span aria-hidden>→</span></Link>
-            <a className="btn dark" href="https://github.com/linoxbt/chek">Read the source</a>
+            <Link className="btn dark" to="/break-it">Try to break it</Link>
+            <Link className="btn dark" to="/proof">See every transaction</Link>
           </div>
         </div>
       </section>

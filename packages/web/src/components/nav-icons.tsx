@@ -7,3 +7,7 @@ export const BookIcon = () => <svg {...p}><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20
 export const CodeIcon = () => <svg {...p}><path d="m8 7-5 5 5 5M16 7l5 5-5 5" /></svg>;
 export const TicketIcon = () => <svg {...p}><path d="M4 7.5A1.5 1.5 0 0 1 5.5 6h13A1.5 1.5 0 0 1 20 7.5V10a2 2 0 0 0 0 4v2.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 16.5V14a2 2 0 0 0 0-4V7.5Z" /><path d="M14 6v12" strokeDasharray="2 2" /></svg>;
 export const ReplyIcon = () => <svg {...p}><path d="M9.5 8 4.5 12.5l5 4.5" /><path d="M4.5 12.5H14a5.5 5.5 0 0 1 5.5 5.5v1" /></svg>;
+export const ShieldIcon = () => <svg {...p}><path d="M12 3.5 19 6v5.5c0 4.3-2.9 7.6-7 9-4.1-1.4-7-4.7-7-9V6l7-2.5Z" /><path d="m9 12 2.2 2.2L15.5 10" /></svg>;
+export const LedgerIcon = () => <svg {...p}><rect x="4.5" y="3.5" width="15" height="17" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></svg>;
+export const BoltIcon = () => <svg {...p}><path d="M13 3 5.5 13.5H12L11 21l7.5-10.5H12L13 3Z" /></svg>;
+export const StarIcon = () => <svg {...p}><path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.3L12 16l-4.9 2.6 1.1-5.3-4-3.7 5.4-.6L12 4Z" /></svg>;

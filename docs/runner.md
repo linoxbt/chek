@@ -89,6 +89,8 @@ state file and, unless `RUNNER_KEY` is set, the runner's own signing key, create
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | no | Operator alerts |
 | `X_BEARER_TOKEN` | for the live feed | Turns on the live activity feed |
 | `LIVE_FEED`, `LIVE_POLL_MS` | no | `off` disables the feed; how often replies are read (default 3 600 000 ms = 1 hour) |
+| `CONFIG_ID`, `ENCLAVE_CONFIG_ID` | for Try a real draw | Public object IDs from `deploy/testnet.json`; Testnet only ([docs](proof-features.md)) |
+| `TRY_DEMO`, `TRY_DAILY` | no | `off` disables Try a real draw; draws allowed per day (default 20) |
 
 ## Live activity feed
 

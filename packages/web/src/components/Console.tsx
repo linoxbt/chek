@@ -80,7 +80,7 @@ export function Console({ report, chrome = true, url, verifyHref }: { report: Ve
   const onchain = c.source === SOURCE_ONCHAIN;
   const n = c.entries.length;
   const tiles = [
-    { k: "Prize pool", v: prizeText(c), sub: `${c.k} winner${c.k === 1 ? "" : "s"}` },
+    { k: "Prize pool", v: prizeText(c), sub: `${c.k} winner${c.k === 1 ? "" : "s"}${c.sponsors.length ? ` · ${c.sponsors.length} sponsor${c.sponsors.length === 1 ? "" : "s"}` : ""}` },
     ...(onchain
       ? [
           { k: "Entries", v: String(n), sub: c.status === Status.OPEN ? "on-chain, live" : "on-chain, final" },

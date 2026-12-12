@@ -11,6 +11,8 @@ import { Copy, modeName, prizeText, StatusBadge, when } from "../components/bits
 import { Console } from "../components/Console.tsx";
 import { EnterCard } from "../components/EnterCard.tsx";
 import { OnchainEnterCard } from "../components/OnchainEnterCard.tsx";
+import { SponsorCard } from "../components/SponsorCard.tsx";
+import { BadgeEmbed } from "../components/BadgeEmbed.tsx";
 import { HowPicked } from "../components/HowPicked.tsx";
 import { LiveActivity, LiveTicker } from "../components/LiveActivity.tsx";
 import { describeOnchain, describeRules } from "../lib/participant.ts";
@@ -84,6 +86,7 @@ export function Verify() {
         {tab === "summary" && (
           <>
             {c.status === Status.OPEN && (onchain ? <OnchainEnterCard campaign={c} rules={r.rules} /> : <EnterCard campaign={c} rules={r.rules} />)}
+            {c.prizeKind === 0 && c.sponsorMin !== null && <SponsorCard campaign={c} />}
             {c.status === Status.OPEN && !onchain && <LiveTicker campaignId={c.id} onOpen={() => setParams({ tab: "entrants" }, { replace: true })} />}
             <Console report={r} chrome={false} />
             {(c.status === Status.OPEN || c.status === Status.DRAFT) && <HowPicked judged={c.mode === Mode.JUDGED} k={c.k} compact onchain={onchain} />}
@@ -135,6 +138,7 @@ export function Verify() {
           </section>
         )}
 
+        {tab === "details" && <BadgeEmbed campaign={c} />}
         {tab === "details" && (
           <section className="card tech">
             <header className="card-head"><span className="mono-label">On-chain and Walrus references</span></header>

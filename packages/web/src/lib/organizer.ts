@@ -29,6 +29,8 @@ export interface CreateParams {
   sender: string;
   /** Present: entries are transactions in the Chek app. Absent: entries are X replies. */
   onchain?: OnchainSetup | undefined;
+  /** Let anyone add to a coin prize, in amounts of at least this (smallest units). Absent: no sponsors. */
+  sponsorMin?: bigint | undefined;
 }
 
 function create(tx: Transaction, ids: ChainIds, p: CreateParams, coinType: string, prizeKind: 0 | 1) {
@@ -74,6 +76,9 @@ export function createCoinGiveawayTx(ids: ChainIds, p: CreateParams, coinType: s
     typeArguments: [coinType],
     arguments: [campaign, cap, coinWithBalance({ type: coinType, balance: amount })],
   });
+  if (p.sponsorMin !== undefined && p.sponsorMin > 0n) {
+    tx.moveCall({ target: `${ids.packageId}::campaign::allow_sponsors`, typeArguments: [coinType], arguments: [campaign, cap, tx.pure.u64(p.sponsorMin)] });
+  }
   setupOnchain(tx, ids, p, coinType, campaign, cap);
   tx.moveCall({ target: `${ids.packageId}::campaign::share`, typeArguments: [coinType], arguments: [campaign] });
   tx.transferObjects([cap], p.sender);
@@ -116,6 +121,18 @@ export function cancelTx(ids: ChainIds, campaignId: string, coinType: string, ca
 }
 
 /** A wallet's entry: prove each requirement, lock the deposit, enter — one transaction. */
+/** Adds `amount` (smallest units of the prize coin) to an open giveaway's prize. Refunded to the sponsor if the prize is. */
+export function sponsorTx(ids: Pick<ChainIds, "packageId">, campaignId: string, coinType: string, sender: string, amount: bigint): Transaction {
+  const tx = new Transaction();
+  tx.setSender(sender);
+  tx.moveCall({
+    target: `${ids.packageId}::campaign::sponsor`,
+    typeArguments: [coinType],
+    arguments: [tx.object(campaignId), coinWithBalance({ type: coinType, balance: amount }), tx.object(CLOCK)],
+  });
+  return tx;
+}
+
 export interface EntryParams {
   campaignId: string;
   coinType: string;

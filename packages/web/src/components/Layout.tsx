@@ -7,7 +7,7 @@ import { ConnectButton } from "@mysten/dapp-kit-react/ui";
 import { useCurrentAccount } from "@mysten/dapp-kit-react";
 import { config, setDemo } from "../lib/config.ts";
 import { Dot, Logo } from "./ui.tsx";
-import { BookIcon, CodeIcon, GridIcon, ListIcon, PlusIcon, ReplyIcon, TicketIcon, UserIcon } from "./nav-icons.tsx";
+import { BookIcon, CodeIcon, GridIcon, ListIcon, PlusIcon, ReplyIcon, TicketIcon, UserIcon, BoltIcon, LedgerIcon, ShieldIcon, StarIcon } from "./nav-icons.tsx";
 
 /** Marketing site: header with section links, footer. Only the landing page uses it. */
 export function LandingLayout() {
@@ -21,7 +21,8 @@ export function LandingLayout() {
             <a href="#how">How it works</a>
             <a href="#faq">FAQ</a>
             <Link to="/giveaways?f=open">Enter</Link>
-            <Link to="/entries">My entries</Link>
+            <Link to="/try">Try it</Link>
+            <Link to="/judges">Judges</Link>
           </nav>
           <div className="connect"><Link className="btn coral small" to="/app">Launch app <span aria-hidden>→</span></Link></div>
         </div>
@@ -34,7 +35,7 @@ export function LandingLayout() {
           <div className="foot-grid">
             <div>
               <Logo />
-              <p className="dim small">Provably fair X giveaways on Sui.</p>
+              <p className="dim small">Provably fair giveaways on Sui.</p>
               <span className="mono-label ok-label"><Dot tone="ok" /> {config.demo ? "Demo mode" : `${config.network} · live`}</span>
             </div>
             <div>
@@ -45,6 +46,10 @@ export function LandingLayout() {
             </div>
             <div>
               <span className="mono-label">Proof</span>
+              <Link to="/try">Try a real draw</Link>
+              <Link to="/proof">Every transaction</Link>
+              <Link to="/break-it">Try to break it</Link>
+              <Link to="/judges">For judges</Link>
               <a href="https://github.com/linoxbt/chek/blob/main/docs/web.md">How Verify works</a>
               <a href="https://github.com/linoxbt/chek/blob/main/docs/contracts.md">Contracts</a>
               <a href="https://github.com/linoxbt/chek/blob/main/docs/rules-reference.md">Rules reference</a>
@@ -73,6 +78,10 @@ const TITLES: [RegExp, string][] = [
   [/^\/mine/, "My giveaways"],
   [/^\/entries/, "My entries"],
   [/^\/admin/, "Admin"],
+  [/^\/proof/, "Proof"],
+  [/^\/try/, "Try a real draw"],
+  [/^\/judges/, "For judges"],
+  [/^\/break-it/, "Try to break it"],
   [/^\/g\/[^/]+\/post/, "Post and open"],
   [/^\/g\//, "Verify"],
 ];
@@ -112,6 +121,11 @@ export function AppLayout() {
               <NavLink to="/admin"><CodeIcon />Admin</NavLink>
             </>
           )}
+          <span className="mono-label">Proof</span>
+          <NavLink to="/try"><BoltIcon />Try a real draw</NavLink>
+          <NavLink to="/proof"><LedgerIcon />Every transaction</NavLink>
+          <NavLink to="/break-it"><ShieldIcon />Try to break it</NavLink>
+          <NavLink to="/judges"><StarIcon />For judges</NavLink>
           <span className="mono-label">Resources</span>
           <a href="https://github.com/linoxbt/chek/blob/main/docs/web.md"><BookIcon />How Verify works</a>
           <a href="https://github.com/linoxbt/chek"><CodeIcon />Source</a>

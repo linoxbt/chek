@@ -3,6 +3,7 @@
  * (fixtures/snapshot-e2e.json), as a settled Judged Draw. Used with no PACKAGE_ID set, for
  * tests, screenshots and the demo video.
  */
+import type { LedgerRow } from "./ledger.ts";
 import fixture from "../../../../fixtures/snapshot-e2e.json";
 import { blake2b256, canonicalRules, PRIZE_COIN, rulesHash, SOURCE_ONCHAIN, Status, toHex, type Campaign, type RulesV1 } from "@chek/core";
 import type { EnclaveConfigInfo, History, LiveEntry, LiveFeed, Reader } from "./reader.ts";
@@ -84,6 +85,11 @@ const onchainBase: Campaign = {
   mode: 0,
   k: 3,
   pool: 90_000_000_000n,
+  sponsorMin: 100_000_000n,
+  sponsors: [
+    { address: "0x" + "5b".repeat(32), amount: 15_000_000_000n },
+    { address: "0x" + "6c".repeat(32), amount: 5_000_000_000n },
+  ],
   source: SOURCE_ONCHAIN,
   reqs: { depositMist: 100_000_000n, objectTypes: [SUINS_TYPE_TESTNET], coinType: null, coinMin: 0n, allowlistRoot: null },
 };
@@ -155,6 +161,30 @@ export class DemoReader implements Reader {
     };
   }
   adminCaps = async () => ({ pcrAdmin: null, adminCap: null });
+  async ledger(limit: number): Promise<LedgerRow[]> {
+    const org = "0x" + "0a".repeat(32);
+    const run = "0x" + "f0".repeat(32);
+    const row = (campaignId: string, n: number, kind: string, what: string, role: LedgerRow["role"], sender: string, amountMist: bigint | null = null, to: string | null = null): LedgerRow =>
+      ({ digest: `Demo${kind}${n}`, checkpoint: String(900_000 - n), campaignId, kind, what, sender, role, amountMist, to });
+    const oc = onchainSettled;
+    const rows: LedgerRow[] = [
+      ...oc.winners.map((i, k) => row(oc.id, k, "Paid", `Prize #${k + 1} delivered: 30 SUI`, "anyone", run, 30_000_000_000n, oc.entries[i]!)),
+      row(oc.id, 10, "Drawn", `Sui Random drew ${oc.winners.length} winners`, "anyone", run),
+      ...oc.entries.slice(0, 4).map((e, i) => row(oc.id, 20 + i, "Entered", `Entry #${i + 1}`, "entrant", e, null, e)),
+      row(oc.id, 40, "Sponsored", "Sponsor added 15 SUI to the prize", "sponsor", "0x" + "5b".repeat(32), 15_000_000_000n),
+      row(oc.id, 39, "Sponsored", "Sponsor added 5 SUI to the prize", "sponsor", "0x" + "6c".repeat(32), 5_000_000_000n),
+      row(oc.id, 41, "Opened", "Entries opened", "organizer", org),
+      row(oc.id, 42, "Funded", "Prize locked: 70 SUI", "organizer", org, 70_000_000_000n),
+      row(oc.id, 43, "Created", "Giveaway created", "organizer", org),
+      ...settled.winners.map((_, k) => row(settled.id, 50 + k, "Paid", `Prize #${k + 1} delivered: 150 SUI`, "anyone", run, 150_000_000_000n)),
+      row(settled.id, 60, "Drawn", `Sui Random drew ${settled.winners.length} winners`, "anyone", run),
+      row(settled.id, 61, "SnapshotCommitted", "Enclave snapshot committed", "anyone", run),
+      row(settled.id, 62, "Opened", "Entries opened", "organizer", org),
+      row(settled.id, 63, "Funded", "Prize locked: 300 SUI", "organizer", org, 300_000_000_000n),
+      row(settled.id, 64, "Created", "Giveaway created", "organizer", org),
+    ];
+    return rows.slice(0, limit);
+  }
   async liveFeed(id: string): Promise<LiveFeed> {
     if (id !== open.id) return { state: "unavailable", reason: "The live feed is for open giveaways." };
     const shown = Math.min(SCRIPT.length, 3 + Math.floor((Date.now() - T0) / EVERY_MS));
