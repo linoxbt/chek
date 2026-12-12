@@ -11,6 +11,8 @@ export class GrpcChain implements Chain {
     private readonly client: SuiGrpcClient,
     private readonly packageId: string,
     private readonly signer: Keypair,
+    /** Shared transaction queue (one signer, one gas coin); runs inline when absent. */
+    private readonly serial?: { run<T>(job: () => Promise<T>): Promise<T> },
   ) {}
 
   async newCampaigns(cursor: string | null) {
@@ -46,7 +48,11 @@ export class GrpcChain implements Chain {
     return r.dynamicFields.length > 0;
   }
 
-  async execute(tx: Transaction): Promise<string> {
+  execute(tx: Transaction): Promise<string> {
+    return this.serial ? this.serial.run(() => this.send(tx)) : this.send(tx);
+  }
+
+  private async send(tx: Transaction): Promise<string> {
     const result = await this.client.signAndExecuteTransaction({ transaction: tx, signer: this.signer });
     if (result.$kind === "FailedTransaction") {
       const err = result.FailedTransaction.status.error;

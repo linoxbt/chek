@@ -10,7 +10,7 @@ staging environment (`deploy/testnet.json`).
 | --- | --- | --- |
 | SUI in the deployer (`0x9a4e…4054`, or any key you choose) | ~1.3 SUI | Publishing (~1.2 SUI storage, measured on Testnet) and the enclave-config transaction |
 | SUI for the runner | ~0.5 SUI to start | Gas for expire, commit, draw and payout transactions |
-| SUI + WAL for the Walrus publisher wallet | ~0.5 SUI + ~5 WAL to start | Storing rules (organizers) and snapshots (runner). Monitor and top up |
+| WAL in the runner wallet | ~5 WAL to start | The runner stores rules (for organizers) and snapshots on Walrus itself. Monitor and top up |
 | The enclave, built with `--features chek,mainnet` | Phase 2 (AWS, X, Anthropic) | Snapshots. Without it, Mainnet giveaways can open but refund after 48 h |
 | The giveaway link domain (`chek.app` today) | Decision | The enclave only counts posts that link to this host |
 
@@ -22,12 +22,12 @@ Keep users off Mainnet until the enclave is registered: before that, no giveaway
    `node packages/runner/scripts/deploy.mjs --network mainnet --bytecode bytecode.json --key deployer.key --admin <your address> --out deploy/mainnet.json`
    It dry-runs first, publishes, creates the EnclaveConfig with placeholder PCRs, and hands AdminCap,
    PcrAdmin and UpgradeCap to `--admin`.
-2. **Walrus publisher.** On Railway, a private service running the official Walrus publisher
-   (`walrus publisher`, Mainnet config) with its own wallet funded with SUI and WAL. Keep it on the private
-   network only: the runner's `POST /rules` is the public door, and it accepts only canonical rules files.
+2. **Walrus storage.** Nothing to deploy: the runner writes to Walrus itself through Mysten's Mainnet upload
+   relay (`WALRUS_MODE=sdk`, the default), paying from its own wallet. Send it WAL as well as SUI. A private
+   publisher (`WALRUS_MODE=http`, `WALRUS_PUBLISHER=…`) still works if you prefer one.
 3. **Runner.** A second Railway service (or environment): `NETWORK=mainnet`, `PACKAGE_ID` from
-   `deploy/mainnet.json`, `STATE_FILE=/data/runner-state.json`, `WALRUS_PUBLISHER=http://<publisher>.railway.internal:<port>`,
-   a `/data` volume. Fund the address it logs.
+   `deploy/mainnet.json`, `STATE_FILE=/data/runner-state.json`, a `/data` volume.
+   Fund the address it logs with SUI and WAL.
 4. **Enclave.** Build with `--features chek,mainnet` (SuiNS via graphql.mainnet.sui.io), run `update_pcrs` from
    the admin wallet with the real PCRs, register the enclave, then give the runner `ENCLAVE_URL`, `ENCLAVE_ID` and
    `ENCLAVE_HMAC_KEY`.

@@ -55,7 +55,9 @@ repeated enclave request (cached by the enclave for an hour). No Redis: see the 
 | `ENCLAVE_URL`, `ENCLAVE_HMAC_KEY` | yes | the enclave's private address; the key in its secret |
 | `RUNNER_KEY` | yes | `suiprivkey…` of a funded address (it pays gas) |
 | `SUI_GRPC_URL` | | public full node for the network |
-| `WALRUS_PUBLISHER`, `WALRUS_AGGREGATOR` | publisher on Mainnet | public Testnet endpoints. `WALRUS_PUBLISHER` can list several URLs separated by commas; uploads try each in turn and back off twice (2 s, 6 s) when publishers answer 429 or 5xx |
+| `WALRUS_MODE` | | `sdk`: the runner stores blobs on Walrus itself, paying from its own wallet (WAL for storage, a small SUI tip for the upload relay). On Testnet it swaps SUI for WAL through Walrus's exchange when WAL runs low (0.3 SUI at a time). `http`: public or private publishers only |
+| `WALRUS_UPLOAD_RELAY` | | Walrus's upload relay for the network (`upload-relay.testnet.walrus.space`, `upload-relay.mainnet.walrus.space`). Empty: send straight to the storage nodes. In `sdk` mode the runner tries the relay, then the storage nodes, then the publishers |
+| `WALRUS_PUBLISHER`, `WALRUS_AGGREGATOR` | publisher in `http` mode on Mainnet | public Testnet endpoints. `WALRUS_PUBLISHER` can list several URLs separated by commas; uploads try each in turn and back off twice (2 s, 6 s) when publishers answer 429 or 5xx. In `sdk` mode they are the last resort |
 | `WALRUS_EPOCHS` | | 53 on Testnet (its maximum), 26 on Mainnet (~1 year) |
 | `POLL_MS`, `STATE_FILE`, `PORT` | | 15000, `./runner-state.json`, 8080 |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | | alerts to Telegram |
@@ -108,5 +110,8 @@ Each reply is read twice (here and by the enclave), so X read costs roughly doub
 
 `POST /rules` stores a giveaway's rules on Walrus for the website, so organizers need no WAL and no publisher
 of their own (Mainnet has no public publisher). It accepts only a canonical RulesV1 document under 8 KB,
-rate-limited per IP (30 per hour), and returns `{ blobId, rulesHash }`. On Mainnet, point `WALRUS_PUBLISHER`
-at a private publisher service (docs/mainnet.md).
+rate-limited per IP (30 per hour), and returns `{ blobId, rulesHash }`. The runner pays for this storage
+from its own wallet (`WALRUS_MODE=sdk`), so keep it funded: on Mainnet with WAL as well as SUI.
+
+All transactions the runner signs (draws, payouts, refunds, Try a real draw, Walrus storage) go through one
+queue, one at a time, because they share one signer and its gas coin.

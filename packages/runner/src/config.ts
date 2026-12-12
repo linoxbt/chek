@@ -8,6 +8,11 @@ export interface Config {
   /** suiprivkey… from RUNNER_KEY, or null to load/create one in keyFile. */
   runnerKey: string | null;
   keyFile: string;
+  /** "sdk" (default): the runner stores blobs itself with its wallet, through the upload relay. "http": publishers only. */
+  walrusMode: "sdk" | "http";
+  /** Upload relay for sdk mode; empty to send straight to the storage nodes. */
+  walrusRelay: string;
+  /** HTTP publishers (comma-separated); in sdk mode, the last resort. May be empty in sdk mode. */
   walrusPublisher: string;
   walrusAggregator: string;
   walrusEpochs: number;
@@ -24,10 +29,16 @@ export interface Config {
 const DEFAULTS = {
   testnet: {
     suiGrpcUrl: "https://fullnode.testnet.sui.io:443",
+    walrusRelay: "https://upload-relay.testnet.walrus.space",
     walrusPublisher: "https://publisher.walrus-testnet.walrus.space",
     walrusAggregator: "https://aggregator.walrus-testnet.walrus.space",
   },
-  mainnet: { suiGrpcUrl: "https://fullnode.mainnet.sui.io:443", walrusPublisher: "", walrusAggregator: "https://aggregator.walrus-mainnet.walrus.space" },
+  mainnet: {
+    suiGrpcUrl: "https://fullnode.mainnet.sui.io:443",
+    walrusRelay: "https://upload-relay.mainnet.walrus.space",
+    walrusPublisher: "",
+    walrusAggregator: "https://aggregator.walrus-mainnet.walrus.space",
+  },
 } as const;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -39,9 +50,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const network = (env.NETWORK ?? "testnet") as Config["network"];
   if (network !== "testnet" && network !== "mainnet") throw new Error("NETWORK must be testnet or mainnet");
   const d = DEFAULTS[network];
+  const walrusMode = (env.WALRUS_MODE ?? "sdk") as Config["walrusMode"];
+  if (walrusMode !== "sdk" && walrusMode !== "http") throw new Error("WALRUS_MODE must be sdk or http");
   const walrusPublisher = env.WALRUS_PUBLISHER ?? d.walrusPublisher;
-  // Mainnet has no public publisher (spec section 12): set WALRUS_PUBLISHER to your own or a relay.
-  if (!walrusPublisher) throw new Error("WALRUS_PUBLISHER must be set on mainnet");
+  // Mainnet has no public publisher (spec section 12): in http mode, set WALRUS_PUBLISHER to your own.
+  if (walrusMode === "http" && !walrusPublisher) throw new Error("WALRUS_PUBLISHER must be set when WALRUS_MODE=http on mainnet");
   return {
     network,
     suiGrpcUrl: env.SUI_GRPC_URL ?? d.suiGrpcUrl,
@@ -49,6 +62,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     enclave: env.ENCLAVE_URL ? { id: need("ENCLAVE_ID"), url: env.ENCLAVE_URL, hmacKey: need("ENCLAVE_HMAC_KEY") } : null,
     runnerKey: env.RUNNER_KEY || null,
     keyFile: env.KEY_FILE ?? `${(env.STATE_FILE ?? "./runner-state.json").replace(/[^/]*$/, "") || "./"}runner.key`,
+    walrusMode,
+    walrusRelay: env.WALRUS_UPLOAD_RELAY ?? d.walrusRelay,
     walrusPublisher,
     walrusAggregator: env.WALRUS_AGGREGATOR ?? d.walrusAggregator,
     walrusEpochs: Number(env.WALRUS_EPOCHS ?? (network === "mainnet" ? 26 : 53)),

@@ -3,6 +3,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { SuiGrpcClient } from "@mysten/sui/grpc";
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
 import { GrpcChain, HttpEnclave, OperatorAlerts, WalrusHttp } from "./adapters.ts";
+import { Serial } from "./serial.ts";
+import { TESTNET_WAL_TOP_UP, WalrusSdk } from "./walrus-sdk.ts";
 import { loadConfig } from "./config.ts";
 import { Runner } from "./runner.ts";
 import { FileState } from "./state.ts";
@@ -26,8 +28,22 @@ function loadSigner(): Ed25519Keypair {
 }
 const signer = loadSigner();
 const alerts = new OperatorAlerts(cfg.telegram);
-const walrus = new WalrusHttp(cfg.walrusPublisher, cfg.walrusAggregator, cfg.walrusEpochs);
-const chain = new GrpcChain(client, cfg.packageId, signer);
+/** Every transaction the runner signs goes through this queue: one signer, one gas coin. */
+const txs = new Serial();
+const chain = new GrpcChain(client, cfg.packageId, signer, txs);
+const publishers = cfg.walrusPublisher ? new WalrusHttp(cfg.walrusPublisher, cfg.walrusAggregator, cfg.walrusEpochs) : undefined;
+const walrusSdk =
+  cfg.walrusMode === "sdk"
+    ? new WalrusSdk(client, signer, (tx) => chain.execute(tx), {
+        network: cfg.network,
+        epochs: cfg.walrusEpochs,
+        relayUrl: cfg.walrusRelay || undefined,
+        topUp: cfg.network === "testnet" ? TESTNET_WAL_TOP_UP : undefined,
+        fallback: publishers,
+        aggregator: cfg.walrusAggregator,
+      })
+    : null;
+const walrus = walrusSdk ?? publishers!;
 const stateFile = new FileState(cfg.stateFile);
 const runner = new Runner(
   chain,
@@ -57,7 +73,10 @@ function houseKey(): Ed25519Keypair {
   return kp;
 }
 /** Runs `tx` with the runner paying gas; with `as`, `as` is the sender and both sign (a sponsored transaction). */
-async function runTx(tx: Transaction, as?: Keypair) {
+function runTx(tx: Transaction, as?: Keypair) {
+  return txs.run(() => sendTx(tx, as));
+}
+async function sendTx(tx: Transaction, as?: Keypair) {
   let result;
   if (as) {
     tx.setGasOwner(signer.toSuiAddress());
@@ -195,7 +214,7 @@ createServer((req, res) => {
   }
   if (url === "/health") return json(res, 200, { ok: lastTickError === null, lastTick });
   if (url === "/status")
-    return json(res, 200, { network: cfg.network, packageId: cfg.packageId, signer: signer.toSuiAddress(), enclave: cfg.enclave ? cfg.enclave.id : null, liveFeed: !!live, tryDemo: !!tryDemo, liveErrors, lastTick, lastTickError, campaigns: Object.fromEntries(runner.view) });
+    return json(res, 200, { network: cfg.network, packageId: cfg.packageId, signer: signer.toSuiAddress(), enclave: cfg.enclave ? cfg.enclave.id : null, liveFeed: !!live, tryDemo: !!tryDemo, walrus: cfg.walrusMode, walrusLog: walrusSdk?.log ?? [], liveErrors, lastTick, lastTickError, campaigns: Object.fromEntries(runner.view) });
   const b = /^\/badge\/(0x[0-9a-f]{64})(\.svg)?\/?$/.exec(url);
   if (b) {
     badge(b[1]!)
