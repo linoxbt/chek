@@ -803,3 +803,140 @@ fun judged_onchain_snapshot_has_no_post_author() {
     commit_onchain(&mut sc, &clock, id, 1, 2, 44196397, true);
     abort 0
 }
+
+// === Sponsors: anyone can add to the prize; a refund returns each sponsor's own money ===
+
+fun give(sc: &mut Scenario, clock: &Clock, id: ID, who: address, amount: u64) {
+    sc.next_tx(who);
+    let mut c = take(sc, id);
+    let coin = coin::mint_for_testing<SUI>(amount, sc.ctx());
+    campaign::sponsor(&mut c, coin, clock, sc.ctx());
+    ts::return_shared(c);
+}
+
+fun sponsored_draw(min: u64): (Scenario, Clock, ID) {
+    let (mut sc, clock) = begin();
+    let (mut c, cap) = draft(&mut sc, &clock, DRAW, 1, COIN);
+    fund(&mut sc, &mut c, &cap, 100);
+    campaign::allow_sponsors(&mut c, &cap, min);
+    let id = launch(&clock, c, cap);
+    (sc, clock, id)
+}
+
+#[test]
+fun sponsors_get_their_own_money_back_when_nobody_enters() {
+    let (mut sc, mut clock, id) = sponsored_draw(10);
+    give(&mut sc, &clock, id, OTHER, 50);
+    give(&mut sc, &clock, id, user(5), 30);
+    give(&mut sc, &clock, id, OTHER, 20);
+    sc.next_tx(OTHER);
+    {
+        let c = take(&sc, id);
+        assert!(campaign::sponsors(&c) == vector[OTHER, user(5)]);
+        assert!(campaign::sponsored(&c) == vector[70, 30]);
+        assert!(campaign::pool_value(&c) == 200);
+        ts::return_shared(c);
+    };
+    draw_after_close(&mut sc, &mut clock, id);
+    assert!(status(&mut sc, id) == S_SETTLED);
+    assert!(sui_of(&mut sc, OTHER) == 70);
+    assert!(sui_of(&mut sc, user(5)) == 30);
+    assert!(sui_of(&mut sc, ORG) == 100);
+    finish(sc, clock);
+}
+
+#[test]
+fun sponsorship_is_paid_to_the_winner() {
+    let (mut sc, mut clock, id) = sponsored_draw(10);
+    enter_plain(&mut sc, &clock, id, user(0), 0, b"");
+    give(&mut sc, &clock, id, OTHER, 50);
+    draw_after_close(&mut sc, &mut clock, id);
+    sc.next_tx(OTHER);
+    let mut c = take(&sc, id);
+    campaign::distribute_entry_coin(&mut c, 0, sc.ctx());
+    assert!(campaign::status(&c) == S_SETTLED);
+    ts::return_shared(c);
+    assert!(sui_of(&mut sc, user(0)) == 150);
+    assert!(sui_of(&mut sc, OTHER) == 0);
+    finish(sc, clock);
+}
+
+#[test, expected_failure(abort_code = 2, location = chek::campaign)]
+fun sponsors_must_be_allowed() {
+    let (mut sc, clock) = begin();
+    let (mut c, cap) = draft(&mut sc, &clock, DRAW, 1, COIN);
+    fund(&mut sc, &mut c, &cap, 100);
+    let id = launch(&clock, c, cap);
+    give(&mut sc, &clock, id, OTHER, 50);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = 17, location = chek::campaign)]
+fun sponsorship_below_the_minimum_is_refused() {
+    let (mut sc, clock, id) = sponsored_draw(10);
+    give(&mut sc, &clock, id, OTHER, 9);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = 8, location = chek::campaign)]
+fun sponsorship_closes_with_entries() {
+    let (mut sc, mut clock, id) = sponsored_draw(10);
+    set_time(&mut clock, CLOSE + 1);
+    give(&mut sc, &clock, id, OTHER, 50);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = 4, location = chek::campaign)]
+fun sponsors_are_set_in_the_draft() {
+    let (mut sc, clock) = begin();
+    let (mut c, cap) = draft(&mut sc, &clock, DRAW, 1, COIN);
+    campaign::open_entries(&mut c, &cap, &clock);
+    campaign::allow_sponsors(&mut c, &cap, 1);
+    abort 0
+}
+
+// === enter_to: sign with one wallet, get paid to another ===
+
+fun enter_paying(sc: &mut Scenario, clock: &Clock, id: ID, signer: address, payout: address) {
+    sc.next_tx(signer);
+    let mut c = take(sc, id);
+    let t = campaign::begin_entry(&c, sc.ctx());
+    let d = coin::zero<SUI>(sc.ctx());
+    campaign::enter_to(&mut c, t, d, b"", payout, clock, sc.ctx());
+    ts::return_shared(c);
+}
+
+#[test]
+fun enter_to_pays_the_named_wallet() {
+    let (mut sc, mut clock) = begin();
+    let (mut c, cap) = draft(&mut sc, &clock, DRAW, 1, COIN);
+    fund(&mut sc, &mut c, &cap, 100);
+    let id = launch(&clock, c, cap);
+    enter_paying(&mut sc, &clock, id, user(0), user(9));
+    sc.next_tx(OTHER);
+    {
+        let c = take(&sc, id);
+        assert!(campaign::entry_at(&c, 0) == user(9));
+        assert!(campaign::has_entered(&c, user(0)) && campaign::has_entered(&c, user(9)));
+        ts::return_shared(c);
+    };
+    draw_after_close(&mut sc, &mut clock, id);
+    sc.next_tx(OTHER);
+    let mut c = take(&sc, id);
+    campaign::distribute_entry_coin(&mut c, 0, sc.ctx());
+    ts::return_shared(c);
+    assert!(sui_of(&mut sc, user(9)) == 100);
+    assert!(sui_of(&mut sc, user(0)) == 0);
+    finish(sc, clock);
+}
+
+#[test, expected_failure(abort_code = 18, location = chek::campaign)]
+fun a_payout_wallet_cannot_enter_again() {
+    let (mut sc, clock) = begin();
+    let (mut c, cap) = draft(&mut sc, &clock, DRAW, 1, COIN);
+    fund(&mut sc, &mut c, &cap, 100);
+    let id = launch(&clock, c, cap);
+    enter_paying(&mut sc, &clock, id, user(0), user(9));
+    enter_plain(&mut sc, &clock, id, user(9), 0, b"");
+    abort 0
+}

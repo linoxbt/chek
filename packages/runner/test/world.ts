@@ -51,6 +51,8 @@ export function campaign(over: Partial<Campaign> = {}): Campaign {
     depositsHeld: 0n,
     depositsRefunded: 0,
     answersTableId: "0x" + "00".repeat(32),
+    sponsorMin: null,
+    sponsors: [],
     ...over,
   };
 }

@@ -75,6 +75,9 @@ export const CampaignBcs = bcs.struct("Campaign", {
   deposits: bcs.struct("Balance", { value: bcs.u64() }),
   deposits_refunded: bcs.u32(),
   answers: Table,
+  sponsor_min: bcs.option(bcs.u64()),
+  sponsors: bcs.vector(Address),
+  sponsored: bcs.vector(bcs.u64()),
 });
 
 /** What an on-chain entrant must show (`chek::campaign::Requirements`). */
@@ -148,6 +151,10 @@ export interface Campaign {
   depositsRefunded: number;
   /** Object ID of the Table holding Judged Draw answers by entry index. */
   answersTableId: string;
+  /** Smallest sponsorship accepted, or null if sponsors are not allowed. */
+  sponsorMin: bigint | null;
+  /** Sponsors in order of first gift, with the total each gave. Refunded to them if the prize is. */
+  sponsors: { address: string; amount: bigint }[];
 }
 
 const dec = new TextDecoder();
@@ -217,6 +224,8 @@ export function parseCampaign(objectType: string, content: Uint8Array): Campaign
     depositsHeld: BigInt(c.deposits.value),
     depositsRefunded: c.deposits_refunded,
     answersTableId: c.answers.id,
+    sponsorMin: c.sponsor_min === null || c.sponsor_min === undefined ? null : BigInt(c.sponsor_min),
+    sponsors: c.sponsors.map((address, k) => ({ address, amount: BigInt(c.sponsored[k] ?? 0) })),
   };
 }
 

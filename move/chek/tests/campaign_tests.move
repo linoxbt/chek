@@ -347,7 +347,7 @@ fun object_draw_sends_each_rank_its_slot() {
 fun create_accepts_k_1_and_100_and_close_bounds() {
     let (mut sc, clock) = begin();
     sc.next_tx(ORG);
-    let (c, cap) = new_campaign<SUI>(&mut sc, &clock, DRAW, 1, T0 + 10 * MINUTE, COIN);
+    let (c, cap) = new_campaign<SUI>(&mut sc, &clock, DRAW, 1, T0 + 1 * MINUTE, COIN);
     keep(c, cap);
     sc.next_tx(ORG);
     let (c, cap) = new_campaign<SUI>(&mut sc, &clock, JUDGED, 100, T0 + 30 * DAY, COIN);
@@ -377,7 +377,7 @@ fun create_rejects_k_101() {
 fun create_rejects_close_too_soon() {
     let (mut sc, clock) = begin();
     sc.next_tx(ORG);
-    let (c, cap) = new_campaign<SUI>(&mut sc, &clock, DRAW, 1, T0 + 10 * MINUTE - 1, COIN);
+    let (c, cap) = new_campaign<SUI>(&mut sc, &clock, DRAW, 1, T0 + 1 * MINUTE - 1, COIN);
     keep(c, cap);
     finish(sc, clock);
 }

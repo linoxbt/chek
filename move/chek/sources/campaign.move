@@ -71,7 +71,7 @@ const PRIZE_COIN: u8 = 0;
 const PRIZE_OBJECTS: u8 = 1;
 
 const K_MAX: u16 = 100;
-const CLOSE_MIN_MS: u64 = 600_000; // 10 minutes
+const CLOSE_MIN_MS: u64 = 60_000; // 1 minute
 const CLOSE_MAX_MS: u64 = 2_592_000_000; // 30 days
 const FETCH_WINDOW_MS: u64 = 21_600_000; // 6 hours (MD12)
 const COMMIT_WINDOW_MS: u64 = 172_800_000; // 48 hours (MD12)
@@ -79,6 +79,8 @@ const COMMIT_WINDOW_MS: u64 = 172_800_000; // 48 hours (MD12)
 const MAX_OBJECT_REQS: u64 = 3;
 const MAX_DEPOSIT_MIST: u64 = 10_000_000_000; // 10 SUI
 const MAX_ANSWER_BYTES: u64 = 500;
+/// Most distinct sponsors one giveaway takes, so a full refund fits in one transaction.
+const MAX_SPONSORS: u64 = 50;
 
 /// X post IDs are snowflakes: (id >> 22) is milliseconds since this epoch.
 const X_EPOCH_MS: u64 = 1_288_834_974_657;
@@ -173,6 +175,12 @@ public struct Campaign<phantom C> has key {
     deposits_refunded: u32,
     /// Judged Draw answers by entry index (on-chain source only).
     answers: Table<u32, vector<u8>>,
+    /// Smallest sponsorship accepted, or none if the organizer did not allow sponsors.
+    sponsor_min: Option<u64>,
+    /// Sponsors in the order they first gave, and how much each gave in total. If the prize is
+    /// refunded, each gets exactly this back; otherwise all of it goes to the winners.
+    sponsors: vector<address>,
+    sponsored: vector<u64>,
 }
 
 // === Events ===
@@ -193,6 +201,12 @@ public struct Funded has copy, drop {
     campaign_id: ID,
     amount: u64,
     objects: u16,
+}
+
+public struct Sponsored has copy, drop {
+    campaign_id: ID,
+    sponsor: address,
+    amount: u64,
 }
 
 public struct Cancelled has copy, drop {
@@ -332,6 +346,9 @@ public fun create<C>(
         deposits: balance::zero(),
         deposits_refunded: 0,
         answers: table::new(ctx),
+        sponsor_min: option::none(),
+        sponsors: vector[],
+        sponsored: vector[],
     };
     let campaign_id = object::id(&c);
     event::emit(Created {
@@ -359,6 +376,40 @@ public fun fund_coin<C>(c: &mut Campaign<C>, cap: &OrganizerCap, coin: Coin<C>) 
     let amount = coin.value();
     c.pool.join(coin.into_balance());
     event::emit(Funded { campaign_id: object::id(c), amount, objects: 0 });
+}
+
+/// Lets anyone add to the coin prize with `sponsor`, in amounts of at least `min`. Draft only.
+public fun allow_sponsors<C>(c: &mut Campaign<C>, cap: &OrganizerCap, min: u64) {
+    assert_organizer(c, cap);
+    assert!(c.status == STATUS_DRAFT, EWrongState);
+    assert!(c.prize_kind == PRIZE_COIN, EWrongPrize);
+    assert!(min > 0, EBadParam);
+    c.sponsor_min = option::some(min);
+}
+
+/// Adds `coin` to the prize pool, before entries close. If the giveaway is later refunded (cancelled,
+/// expired, or nobody entered), the sponsor gets exactly what they gave back; otherwise it is paid to
+/// the winners with the rest of the pool.
+public fun sponsor<C>(c: &mut Campaign<C>, coin: Coin<C>, clock: &Clock, ctx: &TxContext) {
+    assert!(c.sponsor_min.is_some(), EBadParam);
+    let amount = coin.value();
+    assert!(amount >= *c.sponsor_min.borrow(), ENotEligible);
+    assert!(
+        c.status == STATUS_DRAFT || (c.status == STATUS_OPEN && clock.timestamp_ms() <= c.closes_at),
+        EClosed,
+    );
+    let who = ctx.sender();
+    let (found, i) = c.sponsors.index_of(&who);
+    if (found) {
+        let total = &mut c.sponsored[i];
+        *total = *total + amount;
+    } else {
+        assert!(c.sponsors.length() < MAX_SPONSORS, EFull);
+        c.sponsors.push_back(who);
+        c.sponsored.push_back(amount);
+    };
+    c.pool.join(coin.into_balance());
+    event::emit(Sponsored { campaign_id: object::id(c), sponsor: who, amount });
 }
 
 /// Deposits the object prize for the next rank. All objects must share one type.
@@ -499,12 +550,29 @@ public fun enter<C>(
     clock: &Clock,
     ctx: &mut TxContext,
 ) {
-    let EntryTicket { campaign_id, entrant, objects, coin_ok, allowlist_ok } = t;
-    assert!(campaign_id == object::id(c) && entrant == ctx.sender(), EMismatch);
+    let me = ctx.sender();
+    enter_to(c, t, deposit, answer, me, clock, ctx)
+}
+
+/// `enter`, with the prize (and any deposit) going to `payout` instead of the signer: enter from a
+/// hot wallet, get paid to a cold one. The signer meets the requirements; neither the signer nor
+/// `payout` may have entered before.
+public fun enter_to<C>(
+    c: &mut Campaign<C>,
+    t: EntryTicket,
+    deposit: Coin<SUI>,
+    answer: vector<u8>,
+    payout: address,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    let EntryTicket { campaign_id, entrant: signer, objects, coin_ok, allowlist_ok } = t;
+    assert!(campaign_id == object::id(c) && signer == ctx.sender(), EMismatch);
     assert!(c.source == SOURCE_ONCHAIN && c.status == STATUS_OPEN, EWrongState);
     let now = clock.timestamp_ms();
     assert!(now >= c.opened_at && now <= c.closes_at, EClosed);
-    assert!(!c.entered.contains(entrant), EDuplicate);
+    assert!(!c.entered.contains(signer) && !c.entered.contains(payout), EDuplicate);
+    let entrant = payout;
     let index = c.entry_list.length() as u32;
     assert!(index < c.max_entrants, EFull);
 
@@ -522,6 +590,7 @@ public fun enter<C>(
     if (deposit.value() == 0) deposit.destroy_zero() else { c.deposits.join(deposit.into_balance()); };
     c.entry_list.push_back(entrant);
     c.entered.add(entrant, true);
+    if (signer != entrant) c.entered.add(signer, true);
     event::emit(Entered { campaign_id, index, entrant });
 }
 
@@ -933,7 +1002,17 @@ fun settle_if_done<C>(c: &mut Campaign<C>) {
     c.status = STATUS_SETTLED;
 }
 
+/// Refunds the whole pool: each sponsor gets back exactly what they gave, the organizer the rest.
+/// Only reached before any payout (cancel, expire, or nobody entered), so the pool covers every sponsor.
 fun return_pool<C>(c: &mut Campaign<C>, ctx: &mut TxContext) {
+    let id = object::id(c);
+    let mut i = 0;
+    while (i < c.sponsors.length()) {
+        let (to, amount) = (c.sponsors[i], c.sponsored[i]);
+        transfer::public_transfer(coin::from_balance(c.pool.split(amount), ctx), to);
+        event::emit(Reclaimed { campaign_id: id, to, amount, objects: 0 });
+        i = i + 1;
+    };
     let amount = c.pool.value();
     if (amount > 0) {
         transfer::public_transfer(coin::from_balance(c.pool.withdraw_all(), ctx), c.organizer);
@@ -1034,6 +1113,9 @@ public fun deposit_mist<C>(c: &Campaign<C>): u64 { c.reqs.deposit_mist }
 public fun deposits_value<C>(c: &Campaign<C>): u64 { c.deposits.value() }
 
 public fun deposits_refunded<C>(c: &Campaign<C>): u32 { c.deposits_refunded }
+public fun sponsor_min<C>(c: &Campaign<C>): Option<u64> { c.sponsor_min }
+public fun sponsors<C>(c: &Campaign<C>): vector<address> { c.sponsors }
+public fun sponsored<C>(c: &Campaign<C>): vector<u64> { c.sponsored }
 
 // === Test-only ===
 

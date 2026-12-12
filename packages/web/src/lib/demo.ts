@@ -58,6 +58,8 @@ const settled: Campaign = {
   depositsHeld: 0n,
   depositsRefunded: 0,
   answersTableId: "0x" + "00".repeat(32),
+  sponsorMin: null,
+  sponsors: [],
 };
 
 const open: Campaign = { ...settled, id: "0x" + "be".repeat(32), status: Status.OPEN, createdAt: Date.now() - 22 * 3600_000, openedAt: Date.now() - 21 * 3600_000, closesAt: Date.now() + 3 * 3600_000, snapshot: null, winners: [], paid: [], pool: 300_000_000_000n };

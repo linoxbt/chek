@@ -26,13 +26,14 @@ describe("campaign decoding", () => {
         coin_type: null, coin_min: 0, allowlist_root: Array(32).fill(7) },
       entry_list: ["0x" + "01".repeat(32), "0x" + "02".repeat(32)],
       entered: { id: "0x" + "e1".repeat(32), size: 2 }, used_objects: { id: "0x" + "e2".repeat(32), size: 2 },
-      deposits: { value: 200_000_000 }, deposits_refunded: 0, answers: { id: "0x" + "e3".repeat(32), size: 0 },
+      deposits: { value: 200_000_000 }, deposits_refunded: 0, answers: { id: "0x" + "e3".repeat(32), size: 0 }, sponsor_min: 5n, sponsors: ["0x" + "5a".repeat(32)], sponsored: [7n],
     }).toBytes();
     const c = parseCampaign(`${PKG}::campaign::Campaign<0x2::sui::SUI>`, bytes);
     expect(c.coinType).toBe("0x2::sui::SUI");
     expect(c.prizeType).toBe("0xc0de000000000000000000000000000000000000000000000000000000000000::yeti::Yeti");
     expect([c.rulesBlob, c.snapshot?.blobId, c.enclaveVersion]).toEqual(["blob-1", "snap", 2]);
     expect([c.winners, c.paid, c.unusedPending]).toEqual([[1, 0], [true, false], true]);
+    expect([c.sponsorMin, c.sponsors]).toEqual([5n, [{ address: "0x" + "5a".repeat(32), amount: 7n }]]);
     expect(coinTypeOf(`${PKG}::campaign::Campaign<${PKG}::lofi::LOFI>`)).toBe(`${PKG}::lofi::LOFI`);
     expect(qualifyType("0x2::sui::SUI")).toBe("0x2::sui::SUI");
     expect(c.source).toBe(1);
