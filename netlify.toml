@@ -7,9 +7,9 @@
   NODE_VERSION = "22"
   # Sui Testnet deployment (deploy/testnet.json). Public object IDs, not secrets.
   VITE_NETWORK = "testnet"
-  VITE_PACKAGE_ID = "0x88038e199b9b1490e863ba2bf8441ee0efdf0a53affeb6cf2edfaaa3cc607c06"
-  VITE_CONFIG_ID = "0x40dab417148c688e17bfcd079a606efca1f31ed7c0f1d5cf4ddbd0421b6b79aa"
-  VITE_ENCLAVE_CONFIG_ID = "0x72166e535efac05c7904ed682a2cb08294d990d2dc730380553acb9ea4da1e84"
+  VITE_PACKAGE_ID = "0xd54229c23cbf9242ec295f61f7998232fbcbe86daa6c6a28f941a46b1989104c"
+  VITE_CONFIG_ID = "0x22754d23caa20868a7fa7c55cea76a30943aa6425094b85d05669fa965c6db54"
+  VITE_ENCLAVE_CONFIG_ID = "0x9b3fa75a9d869fa633c5244f3b7d3e0596edc52b675694c06d16f47a475f29cd"
   VITE_RUNNER_URL = "https://runner-production-7a6a3ecb.up.railway.app"
 
 # Client-side routes (/g/:id, /create, /mine)

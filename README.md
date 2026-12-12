@@ -16,7 +16,7 @@ picks the winners, and prizes are paid straight to the winners' wallets. Anyone 
 
 The full design is in the Chek Build Specification v1.0.
 
-**Live on Sui Testnet:** https://chek-giveaways.netlify.app · package `0x88038e199b9b1490e863ba2bf8441ee0efdf0a53affeb6cf2edfaaa3cc607c06` ([deploy/testnet.json](deploy/testnet.json)) · runner [status](https://runner-production-7a6a3ecb.up.railway.app/status). Add `?demo=1` for the sample draw. Snapshots wait for the AWS enclave; until then giveaways can be created and opened, and refund after the 48 h commit window.
+**Live on Sui Testnet:** https://chek-giveaways.netlify.app · package `0xd54229c23cbf9242ec295f61f7998232fbcbe86daa6c6a28f941a46b1989104c` ([deploy/testnet.json](deploy/testnet.json)) · runner [status](https://runner-production-7a6a3ecb.up.railway.app/status). Add `?demo=1` for the sample draw. Snapshots wait for the AWS enclave; until then giveaways can be created and opened, and refund after the 48 h commit window.
 
 **See it for yourself:** [run a real draw with no wallet](https://chek-giveaways.netlify.app/try) · [every transaction](https://chek-giveaways.netlify.app/proof) · [try to break it](https://chek-giveaways.netlify.app/break-it) · [for judges](https://chek-giveaways.netlify.app/judges) ([docs/proof-features.md](docs/proof-features.md))
 
