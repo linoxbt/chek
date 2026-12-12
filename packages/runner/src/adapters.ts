@@ -104,7 +104,7 @@ export class WalrusHttp implements BlobStore {
       for (const publisher of this.publishers) {
         let resp: Response;
         try {
-          resp = await fetch(`${publisher}/v1/blobs?epochs=${this.epochs}`, { method: "PUT", body: Buffer.from(data), signal: AbortSignal.timeout(60_000) });
+          resp = await fetch(`${publisher}/v1/blobs?epochs=${this.epochs}`, { method: "PUT", body: Buffer.from(data), signal: AbortSignal.timeout(30_000) });
         } catch (e) {
           last = `Walrus publisher: ${e instanceof Error ? e.message : String(e)}`;
           continue;
