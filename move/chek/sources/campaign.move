@@ -110,6 +110,29 @@ public struct Slot has copy, drop, store {
     rank: u16,
 }
 
+/// On-chain entries: the organizer's requirements, the entry list, deposits and Judged Draw answers.
+public struct Onchain has store {
+    reqs: Requirements,
+    /// On-chain entrants, in entry order. A Random Draw's winner indices point into this list.
+    entry_list: vector<address>,
+    entered: Table<address, bool>,
+    used_objects: Table<ID, bool>,
+    deposits: Balance<SUI>,
+    deposits_refunded: u32,
+    /// Judged Draw answers by entry index (on-chain source only).
+    answers: Table<u32, vector<u8>>,
+}
+
+/// Co-funding: who added to the prize and how much, so a refund returns each sponsor's own money.
+public struct Sponsorship has store {
+    /// Smallest sponsorship accepted, or none if the organizer did not allow sponsors.
+    sponsor_min: Option<u64>,
+    /// Sponsors in the order they first gave, and how much each gave in total. If the prize is
+    /// refunded, each gets exactly this back; otherwise all of it goes to the winners.
+    sponsors: vector<address>,
+    sponsored: vector<u64>,
+}
+
 /// What an on-chain entrant must show. All of it is checked by `enter`, in the entrant's own transaction.
 public struct Requirements has copy, drop, store {
     /// Refundable SUI each entrant locks; returned to everyone by `refund_deposits` after close.
@@ -166,21 +189,10 @@ public struct Campaign<phantom C> has key {
     paid: vector<bool>,
     /// SOURCE_X or SOURCE_ONCHAIN.
     source: u8,
-    reqs: Requirements,
-    /// On-chain entrants, in entry order. A Random Draw's winner indices point into this list.
-    entry_list: vector<address>,
-    entered: Table<address, bool>,
-    used_objects: Table<ID, bool>,
-    deposits: Balance<SUI>,
-    deposits_refunded: u32,
-    /// Judged Draw answers by entry index (on-chain source only).
-    answers: Table<u32, vector<u8>>,
-    /// Smallest sponsorship accepted, or none if the organizer did not allow sponsors.
-    sponsor_min: Option<u64>,
-    /// Sponsors in the order they first gave, and how much each gave in total. If the prize is
-    /// refunded, each gets exactly this back; otherwise all of it goes to the winners.
-    sponsors: vector<address>,
-    sponsored: vector<u64>,
+    /// On-chain entry state. Grouped so Campaign stays under Sui's 32-fields-per-struct limit; nesting keeps
+    /// the BCS layout identical to the flat fields.
+    onchain: Onchain,
+    sponsorship: Sponsorship,
 }
 
 // === Events ===
@@ -333,22 +345,26 @@ public fun create<C>(
         winners: vector[],
         paid: vector[],
         source: SOURCE_X,
-        reqs: Requirements {
-            deposit_mist: 0,
-            object_types: vector[],
-            coin_type: option::none(),
-            coin_min: 0,
-            allowlist_root: option::none(),
+        onchain: Onchain {
+            reqs: Requirements {
+                deposit_mist: 0,
+                object_types: vector[],
+                coin_type: option::none(),
+                coin_min: 0,
+                allowlist_root: option::none(),
+            },
+            entry_list: vector[],
+            entered: table::new(ctx),
+            used_objects: table::new(ctx),
+            deposits: balance::zero(),
+            deposits_refunded: 0,
+            answers: table::new(ctx),
         },
-        entry_list: vector[],
-        entered: table::new(ctx),
-        used_objects: table::new(ctx),
-        deposits: balance::zero(),
-        deposits_refunded: 0,
-        answers: table::new(ctx),
-        sponsor_min: option::none(),
-        sponsors: vector[],
-        sponsored: vector[],
+        sponsorship: Sponsorship {
+            sponsor_min: option::none(),
+            sponsors: vector[],
+            sponsored: vector[],
+        },
     };
     let campaign_id = object::id(&c);
     event::emit(Created {
@@ -384,29 +400,29 @@ public fun allow_sponsors<C>(c: &mut Campaign<C>, cap: &OrganizerCap, min: u64) 
     assert!(c.status == STATUS_DRAFT, EWrongState);
     assert!(c.prize_kind == PRIZE_COIN, EWrongPrize);
     assert!(min > 0, EBadParam);
-    c.sponsor_min = option::some(min);
+    c.sponsorship.sponsor_min = option::some(min);
 }
 
 /// Adds `coin` to the prize pool, before entries close. If the giveaway is later refunded (cancelled,
 /// expired, or nobody entered), the sponsor gets exactly what they gave back; otherwise it is paid to
 /// the winners with the rest of the pool.
 public fun sponsor<C>(c: &mut Campaign<C>, coin: Coin<C>, clock: &Clock, ctx: &TxContext) {
-    assert!(c.sponsor_min.is_some(), EBadParam);
+    assert!(c.sponsorship.sponsor_min.is_some(), EBadParam);
     let amount = coin.value();
-    assert!(amount >= *c.sponsor_min.borrow(), ENotEligible);
+    assert!(amount >= *c.sponsorship.sponsor_min.borrow(), ENotEligible);
     assert!(
         c.status == STATUS_DRAFT || (c.status == STATUS_OPEN && clock.timestamp_ms() <= c.closes_at),
         EClosed,
     );
     let who = ctx.sender();
-    let (found, i) = c.sponsors.index_of(&who);
+    let (found, i) = c.sponsorship.sponsors.index_of(&who);
     if (found) {
-        let total = &mut c.sponsored[i];
+        let total = &mut c.sponsorship.sponsored[i];
         *total = *total + amount;
     } else {
-        assert!(c.sponsors.length() < MAX_SPONSORS, EFull);
-        c.sponsors.push_back(who);
-        c.sponsored.push_back(amount);
+        assert!(c.sponsorship.sponsors.length() < MAX_SPONSORS, EFull);
+        c.sponsorship.sponsors.push_back(who);
+        c.sponsorship.sponsored.push_back(amount);
     };
     c.pool.join(coin.into_balance());
     event::emit(Sponsored { campaign_id: object::id(c), sponsor: who, amount });
@@ -470,30 +486,30 @@ public fun use_onchain_entries<C>(c: &mut Campaign<C>, cap: &OrganizerCap) {
 public fun require_object<C, T: key>(c: &mut Campaign<C>, cap: &OrganizerCap) {
     assert_onchain_draft(c, cap);
     let t = type_name::with_defining_ids<T>();
-    assert!(!c.reqs.object_types.contains(&t) && c.reqs.object_types.length() < MAX_OBJECT_REQS, EBadParam);
-    c.reqs.object_types.push_back(t);
+    assert!(!c.onchain.reqs.object_types.contains(&t) && c.onchain.reqs.object_types.length() < MAX_OBJECT_REQS, EBadParam);
+    c.onchain.reqs.object_types.push_back(t);
 }
 
 /// Entrants must hold at least `min` of coin T.
 public fun require_coin<C, T>(c: &mut Campaign<C>, cap: &OrganizerCap, min: u64) {
     assert_onchain_draft(c, cap);
-    assert!(min > 0 && c.reqs.coin_type.is_none(), EBadParam);
-    c.reqs.coin_type.fill(type_name::with_defining_ids<T>());
-    c.reqs.coin_min = min;
+    assert!(min > 0 && c.onchain.reqs.coin_type.is_none(), EBadParam);
+    c.onchain.reqs.coin_type.fill(type_name::with_defining_ids<T>());
+    c.onchain.reqs.coin_min = min;
 }
 
 /// Entrants lock `mist` SUI, refunded to everyone after close.
 public fun require_deposit<C>(c: &mut Campaign<C>, cap: &OrganizerCap, mist: u64) {
     assert_onchain_draft(c, cap);
     assert!(mist > 0 && mist <= MAX_DEPOSIT_MIST, EBadParam);
-    c.reqs.deposit_mist = mist;
+    c.onchain.reqs.deposit_mist = mist;
 }
 
 /// Only addresses in the Merkle tree with this root may enter.
 public fun require_allowlist<C>(c: &mut Campaign<C>, cap: &OrganizerCap, root: vector<u8>) {
     assert_onchain_draft(c, cap);
-    assert!(root.length() == 32 && c.reqs.allowlist_root.is_none(), EBadParam);
-    c.reqs.allowlist_root.fill(root);
+    assert!(root.length() == 32 && c.onchain.reqs.allowlist_root.is_none(), EBadParam);
+    c.onchain.reqs.allowlist_root.fill(root);
 }
 
 /// Opens on-chain entries now, until `closes_at`. Share the giveaway's link anywhere: X, Discord, Telegram.
@@ -517,26 +533,26 @@ public fun begin_entry<C>(c: &Campaign<C>, ctx: &TxContext): EntryTicket {
 public fun prove_object<C, T: key>(t: &mut EntryTicket, c: &mut Campaign<C>, obj: &T) {
     assert!(t.campaign_id == object::id(c), EMismatch);
     let ty = type_name::with_defining_ids<T>();
-    assert!(c.reqs.object_types.contains(&ty) && !t.objects.contains(&ty), ENotEligible);
+    assert!(c.onchain.reqs.object_types.contains(&ty) && !t.objects.contains(&ty), ENotEligible);
     let id = object::id(obj);
-    assert!(!c.used_objects.contains(id), EDuplicate);
-    c.used_objects.add(id, true);
+    assert!(!c.onchain.used_objects.contains(id), EDuplicate);
+    c.onchain.used_objects.add(id, true);
     t.objects.push_back(ty);
 }
 
 /// Proves a balance of at least the required amount of coin T.
 public fun prove_coin<C, T>(t: &mut EntryTicket, c: &Campaign<C>, held: &Coin<T>) {
     assert!(t.campaign_id == object::id(c), EMismatch);
-    assert!(c.reqs.coin_type.is_some() && *c.reqs.coin_type.borrow() == type_name::with_defining_ids<T>(), ENotEligible);
-    assert!(held.value() >= c.reqs.coin_min, ENotEligible);
+    assert!(c.onchain.reqs.coin_type.is_some() && *c.onchain.reqs.coin_type.borrow() == type_name::with_defining_ids<T>(), ENotEligible);
+    assert!(held.value() >= c.onchain.reqs.coin_min, ENotEligible);
     t.coin_ok = true;
 }
 
 /// Proves the sender is on the allowlist, as leaf `index`.
 public fun prove_allowlist<C>(t: &mut EntryTicket, c: &Campaign<C>, index: u32, proof: vector<vector<u8>>) {
     assert!(t.campaign_id == object::id(c), EMismatch);
-    assert!(c.reqs.allowlist_root.is_some(), ENotEligible);
-    assert!(merkle::verify(c.reqs.allowlist_root.borrow(), index, 0, t.entrant, &proof), ENotEligible);
+    assert!(c.onchain.reqs.allowlist_root.is_some(), ENotEligible);
+    assert!(merkle::verify(c.onchain.reqs.allowlist_root.borrow(), index, 0, t.entrant, &proof), ENotEligible);
     t.allowlist_ok = true;
 }
 
@@ -571,45 +587,45 @@ public fun enter_to<C>(
     assert!(c.source == SOURCE_ONCHAIN && c.status == STATUS_OPEN, EWrongState);
     let now = clock.timestamp_ms();
     assert!(now >= c.opened_at && now <= c.closes_at, EClosed);
-    assert!(!c.entered.contains(signer) && !c.entered.contains(payout), EDuplicate);
+    assert!(!c.onchain.entered.contains(signer) && !c.onchain.entered.contains(payout), EDuplicate);
     let entrant = payout;
-    let index = c.entry_list.length() as u32;
+    let index = c.onchain.entry_list.length() as u32;
     assert!(index < c.max_entrants, EFull);
 
-    assert!(objects.length() == c.reqs.object_types.length(), ENotEligible);
-    assert!(c.reqs.coin_type.is_none() || coin_ok, ENotEligible);
-    assert!(c.reqs.allowlist_root.is_none() || allowlist_ok, ENotEligible);
-    assert!(deposit.value() == c.reqs.deposit_mist, ENotEligible);
+    assert!(objects.length() == c.onchain.reqs.object_types.length(), ENotEligible);
+    assert!(c.onchain.reqs.coin_type.is_none() || coin_ok, ENotEligible);
+    assert!(c.onchain.reqs.allowlist_root.is_none() || allowlist_ok, ENotEligible);
+    assert!(deposit.value() == c.onchain.reqs.deposit_mist, ENotEligible);
     if (c.mode == MODE_JUDGED) {
         assert!(!answer.is_empty() && answer.length() <= MAX_ANSWER_BYTES, ENotEligible);
-        c.answers.add(index, answer);
+        c.onchain.answers.add(index, answer);
     } else {
         assert!(answer.is_empty(), ENotEligible);
     };
 
-    if (deposit.value() == 0) deposit.destroy_zero() else { c.deposits.join(deposit.into_balance()); };
-    c.entry_list.push_back(entrant);
-    c.entered.add(entrant, true);
-    if (signer != entrant) c.entered.add(signer, true);
+    if (deposit.value() == 0) deposit.destroy_zero() else { c.onchain.deposits.join(deposit.into_balance()); };
+    c.onchain.entry_list.push_back(entrant);
+    c.onchain.entered.add(entrant, true);
+    if (signer != entrant) c.onchain.entered.add(signer, true);
     event::emit(Entered { campaign_id, index, entrant });
 }
 
 /// Returns up to `max` deposits, in entry order, once entries have closed. Anyone can call it; each
 /// deposit goes only to the address that made it.
 public fun refund_deposits<C>(c: &mut Campaign<C>, max: u32, clock: &Clock, ctx: &mut TxContext) {
-    assert!(c.source == SOURCE_ONCHAIN && c.reqs.deposit_mist > 0, ENothingUnused);
+    assert!(c.source == SOURCE_ONCHAIN && c.onchain.reqs.deposit_mist > 0, ENothingUnused);
     assert!(c.status != STATUS_DRAFT && (c.status != STATUS_OPEN || clock.timestamp_ms() > c.closes_at), ETooEarly);
-    let n = c.entry_list.length() as u32;
-    let from = c.deposits_refunded;
+    let n = c.onchain.entry_list.length() as u32;
+    let from = c.onchain.deposits_refunded;
     assert!(from < n, ENothingUnused);
     let to = if (n - from > max) from + max else n;
-    let amount = c.reqs.deposit_mist;
+    let amount = c.onchain.reqs.deposit_mist;
     let mut i = from;
     while (i < to) {
-        transfer::public_transfer(coin::from_balance(c.deposits.split(amount), ctx), c.entry_list[i as u64]);
+        transfer::public_transfer(coin::from_balance(c.onchain.deposits.split(amount), ctx), c.onchain.entry_list[i as u64]);
         i = i + 1;
     };
-    c.deposits_refunded = to;
+    c.onchain.deposits_refunded = to;
     event::emit(DepositsRefunded { campaign_id: object::id(c), from, count: to - from, amount_each: amount });
 }
 
@@ -675,7 +691,7 @@ fun commit_verified<C>(
     assert!(n <= c.max_entrants && n <= replies_seen && replies_seen <= c.max_replies_read, EMismatch);
     assert!(c.mode == MODE_DRAW || n <= c.max_judged, EMismatch);
     // On-chain entries: the enclave judged exactly the recorded list, which is frozen once entries close.
-    assert!(c.source == SOURCE_X || (replies_seen as u64) == c.entry_list.length(), EMismatch);
+    assert!(c.source == SOURCE_X || (replies_seen as u64) == c.onchain.entry_list.length(), EMismatch);
     assert!(c.source == SOURCE_X || (payload.post_author_id() == 0 && payload.linked()), EMismatch);
 
     let now = clock.timestamp_ms();
@@ -758,7 +774,7 @@ entry fun draw_entries<C>(c: &mut Campaign<C>, r: &Random, clock: &Clock, ctx: &
 fun draw_entries_with<C>(c: &mut Campaign<C>, generator: &mut RandomGenerator, clock: &Clock, ctx: &mut TxContext) {
     assert!(c.source == SOURCE_ONCHAIN && c.mode == MODE_DRAW && c.status == STATUS_OPEN, EWrongState);
     assert!(clock.timestamp_ms() > c.closes_at, ETooEarly);
-    let n = c.entry_list.length() as u32;
+    let n = c.onchain.entry_list.length() as u32;
     if (n == 0) {
         return_pool(c, ctx);
         c.status = STATUS_SETTLED;
@@ -916,7 +932,7 @@ public fun reclaim_unused_objects<C, P: key + store>(c: &mut Campaign<C>, max: u
 public fun refund_objects<C, P: key + store>(c: &mut Campaign<C>, max: u16) {
     let no_entrants =
         c.status == STATUS_SETTLED &&
-        ((c.snapshot.is_some() && c.snapshot.borrow().n == 0) || (c.source == SOURCE_ONCHAIN && c.snapshot.is_none() && c.entry_list.is_empty()));
+        ((c.snapshot.is_some() && c.snapshot.borrow().n == 0) || (c.source == SOURCE_ONCHAIN && c.snapshot.is_none() && c.onchain.entry_list.is_empty()));
     assert!(
         c.status == STATUS_CANCELLED || c.status == STATUS_EXPIRED || no_entrants,
         EWrongState,
@@ -961,7 +977,7 @@ fun entry_winner<C>(c: &Campaign<C>, rank: u16): address {
     let r = rank as u64;
     assert!(r < c.winners.length(), EBadProof);
     assert!(!c.paid[r], EPaid);
-    c.entry_list[c.winners[r] as u64]
+    c.onchain.entry_list[c.winners[r] as u64]
 }
 
 fun assert_object_type<C, P>(c: &Campaign<C>) {
@@ -1007,8 +1023,8 @@ fun settle_if_done<C>(c: &mut Campaign<C>) {
 fun return_pool<C>(c: &mut Campaign<C>, ctx: &mut TxContext) {
     let id = object::id(c);
     let mut i = 0;
-    while (i < c.sponsors.length()) {
-        let (to, amount) = (c.sponsors[i], c.sponsored[i]);
+    while (i < c.sponsorship.sponsors.length()) {
+        let (to, amount) = (c.sponsorship.sponsors[i], c.sponsorship.sponsored[i]);
         transfer::public_transfer(coin::from_balance(c.pool.split(amount), ctx), to);
         event::emit(Reclaimed { campaign_id: id, to, amount, objects: 0 });
         i = i + 1;
@@ -1100,22 +1116,22 @@ public fun cap_campaign_id(cap: &OrganizerCap): ID { cap.campaign_id }
 
 public fun source<C>(c: &Campaign<C>): u8 { c.source }
 
-public fun entry_count<C>(c: &Campaign<C>): u32 { c.entry_list.length() as u32 }
+public fun entry_count<C>(c: &Campaign<C>): u32 { c.onchain.entry_list.length() as u32 }
 
-public fun entry_at<C>(c: &Campaign<C>, i: u32): address { c.entry_list[i as u64] }
+public fun entry_at<C>(c: &Campaign<C>, i: u32): address { c.onchain.entry_list[i as u64] }
 
-public fun has_entered<C>(c: &Campaign<C>, who: address): bool { c.entered.contains(who) }
+public fun has_entered<C>(c: &Campaign<C>, who: address): bool { c.onchain.entered.contains(who) }
 
-public fun answer<C>(c: &Campaign<C>, i: u32): vector<u8> { *c.answers.borrow(i) }
+public fun answer<C>(c: &Campaign<C>, i: u32): vector<u8> { *c.onchain.answers.borrow(i) }
 
-public fun deposit_mist<C>(c: &Campaign<C>): u64 { c.reqs.deposit_mist }
+public fun deposit_mist<C>(c: &Campaign<C>): u64 { c.onchain.reqs.deposit_mist }
 
-public fun deposits_value<C>(c: &Campaign<C>): u64 { c.deposits.value() }
+public fun deposits_value<C>(c: &Campaign<C>): u64 { c.onchain.deposits.value() }
 
-public fun deposits_refunded<C>(c: &Campaign<C>): u32 { c.deposits_refunded }
-public fun sponsor_min<C>(c: &Campaign<C>): Option<u64> { c.sponsor_min }
-public fun sponsors<C>(c: &Campaign<C>): vector<address> { c.sponsors }
-public fun sponsored<C>(c: &Campaign<C>): vector<u64> { c.sponsored }
+public fun deposits_refunded<C>(c: &Campaign<C>): u32 { c.onchain.deposits_refunded }
+public fun sponsor_min<C>(c: &Campaign<C>): Option<u64> { c.sponsorship.sponsor_min }
+public fun sponsors<C>(c: &Campaign<C>): vector<address> { c.sponsorship.sponsors }
+public fun sponsored<C>(c: &Campaign<C>): vector<u64> { c.sponsorship.sponsored }
 
 // === Test-only ===
 

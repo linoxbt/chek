@@ -84,6 +84,8 @@ jobs:
         working-directory: move/chek
     steps:
       - uses: actions/checkout@v4
+      - name: Struct field limit (Sui allows 32; only the publish-time verifier enforces it)
+        run: python3 ../check-struct-fields.py
       - name: Install Sui CLI
         env:
           GH_TOKEN: ${{ github.token }}

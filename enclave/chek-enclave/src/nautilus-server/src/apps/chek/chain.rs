@@ -105,14 +105,15 @@ pub fn parse_campaign(v: &Value) -> Result<(OnchainCampaign, String), String> {
             .ok_or_else(|| format!("bad {k}"))
     };
     let big = |k: &str| as_u64(&j[k]).ok_or_else(|| format!("bad {k}"));
-    let entries = j["entry_list"]
+    // On-chain entry state sits in the nested `onchain` struct (Campaign stays under Sui's 32-field limit).
+    let entries = j["onchain"]["entry_list"]
         .as_array()
         .ok_or("no entry_list")?
         .iter()
         .map(|a| a.as_str().and_then(parse_address))
         .collect::<Option<Vec<_>>>()
         .ok_or("bad entry address")?;
-    let table = j["answers"]["id"]
+    let table = j["onchain"]["answers"]["id"]
         .as_str()
         .ok_or("no answers table")?
         .to_owned();
@@ -265,7 +266,7 @@ mod tests {
         let a = format!("0x{}", "ab".repeat(32));
         let v = json!({"data":{"checkpoint":{"timestamp":"2026-12-11T21:13:49.803Z"},"object":{"asMoveObject":{"contents":{
             "type":{"repr":"0x88::campaign::Campaign<0x2::sui::SUI>"},
-            "json":{"source":1,"mode":1,"opened_at":"1000","closes_at":"2000","entry_list":[a, "0x2"],"answers":{"id":"0x77","size":"2"}}}}}}});
+            "json":{"source":1,"mode":1,"opened_at":"1000","closes_at":"2000","onchain":{"entry_list":[a, "0x2"],"answers":{"id":"0x77","size":"2"}}}}}}}});
         let (c, table) = parse_campaign(&v).unwrap();
         assert_eq!(table, "0x77");
         assert_eq!(
