@@ -84,19 +84,44 @@ export class HttpEnclave implements Enclave {
 }
 
 export class WalrusHttp implements BlobStore {
+  private readonly publishers: string[];
   constructor(
-    private readonly publisher: string,
+    /** One publisher URL, or several separated by commas: each is tried in turn. */
+    publisher: string,
     private readonly aggregator: string,
     private readonly epochs: number,
-  ) {}
+    /** Backoff between rounds over the publishers; public ones answer 429 under load. */
+    private readonly backoffMs: number[] = [2_000, 6_000],
+    private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  ) {
+    this.publishers = publisher.split(",").map((u) => u.trim().replace(/\/$/, "")).filter(Boolean);
+  }
 
   async put(data: Uint8Array): Promise<string> {
-    const resp = await fetch(`${this.publisher}/v1/blobs?epochs=${this.epochs}`, { method: "PUT", body: Buffer.from(data) });
-    if (!resp.ok) throw new Error(`Walrus publisher: HTTP ${resp.status}`);
-    const j = (await resp.json()) as { newlyCreated?: { blobObject: { blobId: string } }; alreadyCertified?: { blobId: string } };
-    const id = j.newlyCreated?.blobObject.blobId ?? j.alreadyCertified?.blobId;
-    if (!id) throw new Error("Walrus publisher returned no blob ID");
-    return id;
+    let last = "no publisher configured";
+    for (let round = 0; round <= this.backoffMs.length; round++) {
+      if (round > 0) await this.sleep(this.backoffMs[round - 1]!);
+      for (const publisher of this.publishers) {
+        let resp: Response;
+        try {
+          resp = await fetch(`${publisher}/v1/blobs?epochs=${this.epochs}`, { method: "PUT", body: Buffer.from(data), signal: AbortSignal.timeout(60_000) });
+        } catch (e) {
+          last = `Walrus publisher: ${e instanceof Error ? e.message : String(e)}`;
+          continue;
+        }
+        if (!resp.ok) {
+          last = `Walrus publisher: HTTP ${resp.status}`;
+          // 4xx other than 408/429 means the request itself is wrong: retrying won't help.
+          if (resp.status >= 400 && resp.status < 500 && resp.status !== 408 && resp.status !== 429) throw new Error(last);
+          continue;
+        }
+        const j = (await resp.json()) as { newlyCreated?: { blobObject: { blobId: string } }; alreadyCertified?: { blobId: string } };
+        const id = j.newlyCreated?.blobObject.blobId ?? j.alreadyCertified?.blobId;
+        if (!id) throw new Error("Walrus publisher returned no blob ID");
+        return id;
+      }
+    }
+    throw new Error(last);
   }
 
   async get(blobId: string): Promise<Uint8Array> {

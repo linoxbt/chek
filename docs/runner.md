@@ -55,7 +55,7 @@ repeated enclave request (cached by the enclave for an hour). No Redis: see the 
 | `ENCLAVE_URL`, `ENCLAVE_HMAC_KEY` | yes | the enclave's private address; the key in its secret |
 | `RUNNER_KEY` | yes | `suiprivkey…` of a funded address (it pays gas) |
 | `SUI_GRPC_URL` | | public full node for the network |
-| `WALRUS_PUBLISHER`, `WALRUS_AGGREGATOR` | publisher on Mainnet | public Testnet endpoints |
+| `WALRUS_PUBLISHER`, `WALRUS_AGGREGATOR` | publisher on Mainnet | public Testnet endpoints. `WALRUS_PUBLISHER` can list several URLs separated by commas; uploads try each in turn and back off twice (2 s, 6 s) when publishers answer 429 or 5xx |
 | `WALRUS_EPOCHS` | | 53 on Testnet (its maximum), 26 on Mainnet (~1 year) |
 | `POLL_MS`, `STATE_FILE`, `PORT` | | 15000, `./runner-state.json`, 8080 |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | | alerts to Telegram |
